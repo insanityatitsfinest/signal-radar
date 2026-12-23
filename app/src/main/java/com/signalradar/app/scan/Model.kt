@@ -8,6 +8,8 @@ enum class Source(val label: String) {
     WIFI("Wi-Fi"),
     LAN("Network"),
     ALPR("ALPR map"),
+    PINEAPPLE("Pineapple"),
+    CELL("Cell"),
 }
 
 enum class Confidence(val label: String) { LOW("Weak"), MEDIUM("Likely"), HIGH("Strong") }
