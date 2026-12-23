@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.signalradar.app.net.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 import android.net.wifi.ScanResult as WifiScanResult
 
 @SuppressLint("MissingPermission")
@@ -60,6 +62,11 @@ object ScanEngine {
 
     val classicEnabled = MutableStateFlow(true)
 
+    /** Indoors / outdoors setting for the distance model; the UI watches this. */
+    val indoors = MutableStateFlow(true)
+    /** User's own 1 m calibrations, device key -> RSSI at 1 m. */
+    private val calibration = HashMap<String, Int>()
+
     @Volatile private var running = false
     private var jobs = ArrayList<Job>()
     private var receiversRegistered = false
@@ -67,6 +74,8 @@ object ScanEngine {
     fun init(ctx: Context) {
         if (::app.isInitialized) return
         app = ctx.applicationContext
+        Prefs.indoors(app).let { Rssi.indoors = it; indoors.value = it }
+        synchronized(lock) { calibration.putAll(Prefs.calibrations(app)) }
         scope.launch(Dispatchers.IO) { Vendors.load(app) }
     }
 
@@ -169,6 +178,43 @@ object ScanEngine {
         devices[key]?.let { devices[key] = it.copy(rttMeters = meters, rttAt = System.currentTimeMillis()) }
     }
 
+    fun setIndoors(v: Boolean) {
+        Rssi.indoors = v
+        indoors.value = v
+        Prefs.setIndoors(app, v)
+        publish()
+    }
+
+    /**
+     * Uses the last few readings as this device's strength at 1 m. Returns the value, or null if there
+     * aren't enough fresh readings yet.
+     */
+    fun calibrate(key: String): Int? {
+        val v = synchronized(lock) {
+            val d = devices[key] ?: return null
+            if (System.currentTimeMillis() - d.lastSeen > 10_000) return null
+            val recent = history[key]?.toList()?.takeLast(8) ?: return null
+            if (recent.size < 3) return null
+            val m = recent.sorted()[recent.size / 2]
+            calibration[key] = m
+            devices[key] = d.copy(measuredPower = m, calibrated = true)
+            HashMap(calibration)
+        }
+        Prefs.setCalibrations(app, v)
+        publish()
+        return v[key]
+    }
+
+    fun clearCalibration(key: String) {
+        val v = synchronized(lock) {
+            calibration.remove(key)
+            devices[key]?.let { devices[key] = it.copy(measuredPower = it.defaultPower, calibrated = false) }
+            HashMap(calibration)
+        }
+        Prefs.setCalibrations(app, v)
+        publish()
+    }
+
     fun replaceSource(source: Source, list: List<Device>) {
         synchronized(lock) {
             devices.entries.removeAll { it.value.source == source }
@@ -193,14 +239,19 @@ object ScanEngine {
 
     /** Must be called with [lock] held. */
     private fun store(old: Device?, d0: Device, rssi: Int?) {
-        var d = d0
+        var d = d0.copy(defaultPower = d0.measuredPower)
+        calibration[d.key]?.let { d = d.copy(measuredPower = it, calibrated = true) }
         if (rssi != null) {
-            val prev = old?.smoothRssi
-            val s = if (prev == null) rssi.toFloat() else prev + 0.35f * (rssi - prev)
-            d = d.copy(rssi = rssi, smoothRssi = s)
             val h = history.getOrPut(d.key) { ArrayDeque() }
             h.addLast(rssi)
             while (h.size > 300) h.removeFirst()
+            // Median of the last 5 readings drops one-off spikes (a reflection, a body in the way),
+            // then a gentle running average keeps the number from jumping.
+            val recent = h.takeLast(5).sorted()
+            val med = recent[recent.size / 2].toFloat()
+            val prev = old?.smoothRssi
+            val s = if (prev == null) med else prev + 0.35f * (med - prev)
+            d = d.copy(rssi = rssi, smoothRssi = s)
         } else if (old != null) {
             d = d.copy(rssi = old.rssi, smoothRssi = old.smoothRssi)
         }
@@ -331,6 +382,10 @@ object ScanEngine {
         val tx = if (result.txPower != ScanResult.TX_POWER_NOT_PRESENT) result.txPower
         else rec?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }
         tx?.let { details += "TX power" to "$it dBm" }
+        // Beacons broadcast their own factory-measured strength at 1 m (iBeacon) or 0 m (Eddystone).
+        val beacon1m = mfr?.get(0x004C)?.let { iBeaconPower(it) } ?: rec?.serviceData?.entries
+            ?.firstOrNull { short16(it.key.uuid) == 0xFEAA }?.value?.let { eddystonePower(it) }
+        beacon1m?.let { details += "Beacon power at 1 m" to "$it dBm" }
         details += "Connectable" to if (result.isConnectable) "yes" else "no"
         if (result.primaryPhy == BluetoothDevice.PHY_LE_CODED) details += "PHY" to "LE Coded (long range)"
 
@@ -346,12 +401,40 @@ object ScanEngine {
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
                 category = category ?: old?.category ?: "BLE device",
                 rssi = null, smoothRssi = null,
-                measuredPower = tx?.let { (it - 41).coerceIn(-90, -35) } ?: -59,
+                measuredPower = blePower(beacon1m, tx, category ?: old?.category),
                 firstSeen = now, lastSeen = now, seenCount = 1, randomizedAddress = randomized,
                 details = details, flags = Classifier.carryOver(Classifier.merge(*flagLists.toTypedArray()), old?.flags),
             )
             store(old, d, result.rssi)
         }
+    }
+
+    /**
+     * Expected signal at 1 m for a BLE device. The advertised TX power is the power at the antenna;
+     * phones typically see 50-60 dB less at 1 m once antennas and bodies are counted, so the old
+     * "TX minus 41" (free space) put many devices several times too far away. Values outside a sane
+     * range are ignored. The user's own calibration (in [store]) beats all of this.
+     */
+    private fun blePower(beacon1m: Int?, tx: Int?, category: String?): Int {
+        beacon1m?.takeIf { it in -100..-20 }?.let { return it }
+        tx?.takeIf { it in -40..10 }?.let { return (it - 55).coerceIn(-85, -45) }
+        val c = category?.lowercase() ?: ""
+        return when {
+            "tracker" in c || "tag" in c || "find my" in c || "tile" in c -> -63
+            "earbuds" in c || "headphones" in c || "airpods" in c || "fast pair" in c -> -61
+            else -> -59
+        }
+    }
+
+    /** iBeacon: Apple data 02 15, UUID(16), major(2), minor(2), measured power at 1 m (signed byte). */
+    private fun iBeaconPower(d: ByteArray): Int? =
+        if (d.size >= 23 && (d[0].toInt() and 0xFF) == 0x02 && (d[1].toInt() and 0xFF) == 0x15) d[22].toInt() else null
+
+    /** Eddystone UID/URL frames carry TX power at 0 m; the spec says add -41 dB for 1 m. */
+    private fun eddystonePower(d: ByteArray): Int? {
+        if (d.size < 2) return null
+        val frame = d[0].toInt() and 0xFF
+        return if (frame == 0x00 || frame == 0x10) d[1].toInt() - 41 else null
     }
 
     private val BASE_LSB = java.lang.Long.parseUnsignedLong("800000805F9B34FB", 16)
@@ -611,11 +694,20 @@ object ScanEngine {
         val ssid = r.SSID?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
         val local = Vendors.isLocallyAdministered(bssid)
         val vendor = if (!local) Vendors.ouiVendor(bssid) else null
+
+        // Match against embedded cruiser detector
+        val cruiserMatch = CruiserDetector.analyze(r)
+
         val details = ArrayList<Pair<String, String>>()
         val flagLists = ArrayList<List<Flag>>()
         details += "BSSID" to bssid + if (local) "  (locally administered / virtual)" else ""
         vendor?.let { details += "MAC vendor" to it }
         details += "SSID" to (ssid ?: "(hidden)")
+
+        if (cruiserMatch != null) {
+            details += "Vehicle / fleet router" to "${cruiserMatch.hardwareVendor} — ${cruiserMatch.kind.why}"
+        }
+
         val f = r.frequency
         val band = when {
             f < 2500 -> "2.4 GHz"
@@ -668,6 +760,9 @@ object ScanEngine {
         }
 
         val category = when {
+            cruiserMatch?.kind == CruiserKind.CRUISER -> CRUISER_CATEGORY
+            cruiserMatch?.kind == CruiserKind.NAME_ONLY -> "Possible police vehicle (network name)"
+            cruiserMatch?.kind == CruiserKind.ROUTER_ONLY -> "Mobile router (bus, ambulance, police car or store)"
             ssid == null -> "Hidden Wi-Fi network"
             ssid.startsWith("DIRECT-") -> "Wi-Fi Direct (printer / TV / camera)"
             Regex("(?i)iphone|galaxy|android|pixel|hotspot|moto|oneplus").containsMatchIn(ssid) -> "Phone hotspot"
@@ -688,13 +783,26 @@ object ScanEngine {
                 key = key, source = Source.WIFI, address = bssid, name = ssid,
                 vendor = vendor ?: wpsVendor, category = category,
                 rssi = null, smoothRssi = null,
-                measuredPower = if (f < 2500) -38 else -45,
+                measuredPower = wifiPower(f, category),
                 firstSeen = seenAt, lastSeen = seenAt, seenCount = 1, randomizedAddress = local,
                 details = details, flags = Classifier.merge(*flagLists.toTypedArray()),
                 rttCapable = r.is80211mcResponder,
             )
             store(old, d, r.level)
         }
+    }
+
+    /**
+     * Expected signal at 1 m from a Wi-Fi radio. Higher bands lose more over the same distance, and
+     * phone hotspots transmit much less than wall or ceiling access points.
+     */
+    private fun wifiPower(freqMhz: Int, category: String): Int {
+        val ap = when {
+            freqMhz < 2500 -> -35
+            freqMhz < 5925 -> -41
+            else -> -46 // 6 GHz
+        }
+        return if (category == "Phone hotspot") ap - 12 else ap
     }
 
     private fun security(c: String): String = when {
@@ -729,5 +837,59 @@ object ScanEngine {
             i += l
         }
         return m
+    }
+}
+
+const val CRUISER_CATEGORY = "Law Enforcement Cruiser"
+
+enum class CruiserKind(val why: String) {
+    /** Axon's own MAC, or a fleet-router MAC together with a police-style network name. */
+    CRUISER("Axon fleet hardware, or a fleet router with a police-style network name"),
+    /** Police-style network name, no fleet-router MAC. */
+    NAME_ONLY("network name looks like a police vehicle; the router make doesn't confirm it"),
+    /** Fleet-router MAC only. These routers are in buses, ambulances, stores and RVs too. */
+    ROUTER_ONLY("this router make is also used in buses, ambulances, stores and RVs"),
+}
+
+data class CruiserHotspot(
+    val hardwareVendor: String,
+    val kind: CruiserKind,
+)
+
+object CruiserDetector {
+    private val CRUISER_OUIS = mapOf(
+        "00:25:DF" to "Axon Fleet / body-cam hub",
+        "00:30:44" to "Cradlepoint mobile router",
+        "00:E0:1C" to "Cradlepoint mobile router",
+        "00:A0:D5" to "Sierra Wireless AirLink",
+        "28:A3:31" to "Sierra Wireless AirLink",
+        "50:13:9D" to "Sierra Wireless AirLink",
+        "64:CE:6E" to "Sierra Wireless AirLink",
+        "84:DB:2F" to "Sierra Wireless AirLink",
+        "CC:93:4A" to "Sierra Wireless AirLink",
+        "00:1A:DD" to "Pepwave mobile router",
+        "10:56:CA" to "Peplink mobile router",
+        "A8:C0:EA" to "Pepwave mobile router",
+        "00:11:6E" to "Peplink mobile router"
+    )
+
+    private val CRUISER_SSID_REGEX = Regex(
+        pattern = "(?i)^(axon|fleet[-_]|ibr(900|1700)|r1900|r2400|cradlepoint|airlink|mp70|mg90|xr[89]0|pepwave|peplink|firstnet[-_]|.*[-_](mdt|patrol|cruiser|cad|alpr|lpr|pd|sheriff|trooper)\\b)"
+    )
+
+    fun analyze(scanResult: WifiScanResult): CruiserHotspot? {
+        val rawSsid = scanResult.SSID?.removeSurrounding("\"")?.trim().orEmpty()
+        val bssid = scanResult.BSSID?.uppercase(Locale.US) ?: return null
+
+        val oui = bssid.take(8)
+        val vendor = CRUISER_OUIS[oui]
+        val matchesSsidPattern = rawSsid.isNotEmpty() && CRUISER_SSID_REGEX.containsMatchIn(rawSsid)
+
+        return when {
+            oui == "00:25:DF" || (vendor != null && matchesSsidPattern) -> CruiserHotspot(vendor ?: "Axon", CruiserKind.CRUISER)
+            matchesSsidPattern -> CruiserHotspot("Unknown router", CruiserKind.NAME_ONLY)
+            vendor != null -> CruiserHotspot(vendor, CruiserKind.ROUTER_ONLY)
+            else -> null
+        }
     }
 }

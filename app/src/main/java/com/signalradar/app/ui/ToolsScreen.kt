@@ -18,12 +18,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,10 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.signalradar.app.net.AlprTracker
 import com.signalradar.app.net.LanScanner
+import com.signalradar.app.net.Pineapple
+import com.signalradar.app.net.Prefs
 import com.signalradar.app.scan.Device
 import com.signalradar.app.scan.Rssi
 import com.signalradar.app.scan.ScanEngine
@@ -56,13 +63,24 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
     val alprLoading by AlprTracker.loading.collectAsState()
     val alprStatus by AlprTracker.status.collectAsState()
     val alprTracking by AlprTracker.tracking.collectAsState()
-    var radiusIdx by rememberSaveable { mutableIntStateOf(1) }
-    val radii = listOf(1000, 3000, 10000, 25000)
+    var radiusIdx by rememberSaveable { mutableIntStateOf(Prefs.radiusIdx(ctx)) }
+    var autoLoad by rememberSaveable { mutableStateOf(Prefs.autoLoadAlpr(ctx)) }
+    val radii = Prefs.RADII
+
+    val pineRunning by Pineapple.running.collectAsState()
+    val pineStatus by Pineapple.status.collectAsState()
+    val pineConnected by Pineapple.connected.collectAsState()
+    var pineHost by rememberSaveable { mutableStateOf(Prefs.pineHost(ctx)) }
+    var pineUser by rememberSaveable { mutableStateOf(Prefs.pineUser(ctx)) }
+    var pinePass by rememberSaveable { mutableStateOf(Prefs.pinePass(ctx)) }
+    var showPass by rememberSaveable { mutableStateOf(false) }
+    var pineBand by rememberSaveable { mutableIntStateOf(Prefs.pineBand(ctx)) }
 
     val classic by ScanEngine.classicEnabled.collectAsState()
     val status by ScanEngine.status.collectAsState()
 
     val alprDevices = devices.filter { it.source == Source.ALPR }.sortedBy { it.geoDistanceM ?: 1e9 }
+    val pineDevices = devices.filter { it.source == Source.PINEAPPLE }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -93,18 +111,30 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             SectionTitle("Flock / ALPR cameras near me")
             ToolCard {
                 Text(
-                    "Downloads license-plate cameras mapped by the DeFlock community (OpenStreetMap) around your " +
-                        "location and puts them on the radar with real distance and direction.",
+                    "License-plate cameras mapped by the DeFlock community (OpenStreetMap), shown on the radar with " +
+                        "real distance and direction. Loads on its own when you open the app.",
                     fontSize = 13.sp,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Load automatically on open", fontWeight = FontWeight.SemiBold)
+                        Text("Off: tap Refresh below to load it yourself.", fontSize = 12.sp, color = Palette.muted)
+                    }
+                    Switch(checked = autoLoad, onCheckedChange = { autoLoad = it; Prefs.setAutoLoadAlpr(ctx, it) })
+                }
+                Text("How far to look", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     radii.forEachIndexed { i, r ->
-                        FilterChip(selected = radiusIdx == i, onClick = { radiusIdx = i }, label = { Text("${r / 1000} km") })
+                        FilterChip(
+                            selected = radiusIdx == i,
+                            onClick = { radiusIdx = i; Prefs.setRadiusIdx(ctx, i); AlprTracker.load(ctx, radii[i]) },
+                            label = { Text("${r / 1000} km") },
+                        )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Button(enabled = !alprLoading, onClick = { AlprTracker.load(ctx, radii[radiusIdx]) }) {
-                        Text(if (alprLoading) "Loading…" else "Load ALPR map")
+                        Text(if (alprLoading) "Loading…" else "Refresh")
                     }
                     if (alprDevices.isNotEmpty() || alprStatus.isNotEmpty()) OutlinedButton(onClick = { AlprTracker.clear(ctx) }) { Text("Clear") }
                 }
@@ -112,7 +142,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
                 alprDevices.firstOrNull()?.let { n ->
                     Text(
                         "Nearest: ${Rssi.formatDistance(n.geoDistanceM)} to the ${compassName(n.geoBearingDeg ?: 0.0)}. " +
-                            "On the Radar tab pick the 500 m or 2 km range to see them.",
+                            "Open the Radar tab and pick the 500 m or 2 km range to see them all.",
                         fontSize = 13.sp, color = Palette.alpr, modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -120,7 +150,76 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
                 Text("Map data © OpenStreetMap contributors (ODbL) · deflock.me", fontSize = 11.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
             }
         }
-        items(alprDevices.take(15), key = { "alpr-" + it.key }) { d -> DeviceRow(d, now) { onOpen(d.key) } }
+
+        // ---------- WiFi Pineapple (USB-C)
+        item {
+            SectionTitle("WiFi Pineapple (USB-C)")
+            ToolCard {
+                Text(
+                    "Connect the Mark VII by USB-C, or join its management Wi-Fi from the phone. It scans in monitor " +
+                        "mode and streams back the access points AND the client/recorder radios around you — which the " +
+                        "phone alone can't see — onto the radar. Sign in with the same username and password you use for " +
+                        "the Pineapple's web UI (no API token needed).",
+                    fontSize = 13.sp,
+                )
+                OutlinedTextField(
+                    value = pineHost,
+                    onValueChange = { pineHost = it; Prefs.setPineHost(ctx, it) },
+                    label = { Text("Address") },
+                    placeholder = { Text("172.16.42.1") },
+                    singleLine = true,
+                    supportingText = { Text("172.16.42.1 for USB-C and management Wi-Fi. Change only if it's on your LAN at another IP.", fontSize = 11.sp) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                OutlinedTextField(
+                    value = pineUser,
+                    onValueChange = { pineUser = it; Prefs.setPineUser(ctx, it) },
+                    label = { Text("Username") },
+                    placeholder = { Text("usually root") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                OutlinedTextField(
+                    value = pinePass,
+                    onValueChange = { pinePass = it; Prefs.setPinePass(ctx, it) },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showPass = !showPass }) { Text(if (showPass) "Hide" else "Show") }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+                Text("Band", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("2.4 GHz" to 0, "5 GHz" to 1, "Both" to 2).forEach { (label, v) ->
+                        FilterChip(
+                            selected = pineBand == v,
+                            onClick = { pineBand = v; Prefs.setPineBand(ctx, v) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    if (!pineRunning) {
+                        Button(enabled = pinePass.isNotBlank(), onClick = { Pineapple.start(pineHost, pineUser, pinePass, pineBand) }) { Text("Connect") }
+                    } else {
+                        Button(onClick = { Pineapple.stop() }) { Text("Stop") }
+                    }
+                    if (pineDevices.isNotEmpty() || pineStatus.isNotEmpty()) OutlinedButton(onClick = { Pineapple.clear() }) { Text("Clear") }
+                }
+                if (pineStatus.isNotEmpty()) Text(pineStatus, fontSize = 12.sp, color = if (pineConnected) Palette.pineapple else Palette.muted, modifier = Modifier.padding(top = 6.dp))
+                if (pineConnected) Text(
+                    "On the radar as teal blips, and in the Devices tab. Client radios appear as their own entries.",
+                    fontSize = 12.sp, color = Palette.pineapple, modifier = Modifier.padding(top = 4.dp),
+                )
+                Text(
+                    "Read-only — it reads the Recon scan and nothing else. Keep to passive scanning; the Pineapple's " +
+                        "other features are a different matter. Many client MACs are randomized, so some devices show as random.",
+                    fontSize = 11.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
 
         // ---------- Lens finder
         item {

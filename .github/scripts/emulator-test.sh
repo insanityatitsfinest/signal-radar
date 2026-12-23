@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Runs on the emulator: on-device UI tests, then a smoke run of the real app with screenshots.
+set -u
+mkdir -p out
+PKG=com.signalradar.app
+
+./gradlew connectedDebugAndroidTest --stacktrace > out/connected-tests.log 2>&1
+TESTS=$?
+echo "connectedDebugAndroidTest exit: $TESTS" | tee out/summary.txt
+grep -E "Tests on|tests completed|FAILED|Finished|BUILD" out/connected-tests.log | tail -15
+cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
+
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT NEARBY_WIFI_DEVICES; do
+  adb shell pm grant $PKG android.permission.$p || true
+done
+adb shell cmd location set-location-enabled true || true
+adb shell svc wifi enable || true
+adb logcat -c
+# A slow emulator often shows "Pixel Launcher isn't responding"; press Wait until it's gone.
+for i in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml out/ui.xml >/dev/null 2>&1
+  if grep -q "isn't responding" out/ui.xml 2>/dev/null; then
+    XY=$(python3 -c "import re;m=re.search(r'text=\"Wait\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',open('out/ui.xml').read());print((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2) if m else ''")
+    [ -n "$XY" ] && adb shell input tap $XY
+    sleep 10
+  else
+    break
+  fi
+done
+adb shell am start -n $PKG/.ui.MainActivity
+sleep 45
+
+tap() { # tap the centre of the first node whose text is $1
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml out/ui.xml >/dev/null
+  python3 - "$1" <<'PY'
+import re, sys
+xml = open("out/ui.xml", encoding="utf-8").read()
+m = re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(sys.argv[1]), xml)
+if m:
+    x1, y1, x2, y2 = map(int, m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+}
+
+shot() {
+  # Dismiss a system "isn't responding" dialog if one is covering the app.
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml out/ui.xml >/dev/null
+  if grep -q "isn't responding" out/ui.xml; then XY=$(tap Wait); [ -n "$XY" ] && adb shell input tap $XY && sleep 5; fi
+  adb exec-out screencap -p > "out/$1.png"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "out/$1.xml" >/dev/null
+  # Small JPEG copy in the log, so the result can be checked without downloading the artifact.
+  python3 -c "
+from PIL import Image; import base64, io
+im = Image.open('out/$1.png').convert('RGB'); im.thumbnail((540, 1200))
+b = io.BytesIO(); im.save(b, 'JPEG', quality=70); print('SHOT-BEGIN $1'); print(base64.b64encode(b.getvalue()).decode()); print('SHOT-END $1')
+" 2>/dev/null || echo "no picture for $1"
+}
+
+shot radar
+XY=$(tap Devices); [ -n "$XY" ] && adb shell input tap $XY && sleep 5
+shot devices
+XY=$(tap AndroidWifi); [ -n "$XY" ] && adb shell input tap $XY && sleep 4
+shot detail
+
+adb logcat -d > out/logcat.txt
+if grep -q "FATAL EXCEPTION" out/logcat.txt; then echo "app crashed" | tee -a out/summary.txt; CRASH=1; else echo "no crash" | tee -a out/summary.txt; CRASH=0; fi
+grep -o 'text="[^"]*"' out/devices.xml | sed 's/text=//' | tr '\n' ' ' > out/devices-text.txt
+echo; echo "Devices screen text:"; cat out/devices-text.txt; echo
+echo "Radar screen text:"; grep -o 'text="[^"]*"' out/radar.xml | sed 's/text=//' | tr '\n' ' '; echo
+
+[ $TESTS -eq 0 ] && [ $CRASH -eq 0 ]

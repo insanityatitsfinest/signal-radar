@@ -35,6 +35,15 @@ object Classifier {
 
     private fun r(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
+    /** Brand must start a word, so "arlo" matches "Arlo-Cam" but not "Carlos iPhone". */
+    private fun lead(p: String) = Regex("(?<![a-z])(?:$p)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Whole words only, so "ctronics" doesn't match every "Samsung Electronics" and "ring llc"
+     * doesn't match every "Engineering LLC". Digits and punctuation still count as word edges.
+     */
+    private fun word(p: String) = Regex("(?<![a-z])(?:$p)(?![a-z])", RegexOption.IGNORE_CASE)
+
     /** Applied to device names, SSIDs, WPS model strings, ONVIF names and web banners. */
     private val TEXT_RULES = listOf(
         Rule(r("^flock[-_ ]?[a-z0-9]"), FLOCK, HIGH, "Name matches the Flock camera hotspot pattern"),
@@ -54,7 +63,7 @@ object Classifier {
         Rule(r("ray-?ban|rb ?meta|meta ?glasses|oakley ?meta|spectacles"), SMART_GLASSES, HIGH, "Name matches camera glasses"),
         Rule(r("\\baxon\\b|body ?cam|bodycam|bodyworn|body-worn|watchguard|wolfcom"), BODY_CAM, MEDIUM, "Name matches body-camera equipment"),
 
-        Rule(r("wyze|blink|arlo|eufy ?cam|eufycam|reolink|hikvision|dahua|ezviz|imou|tapo[-_ ]?c[0-9]|nest ?cam|^yi[-_ ]|kasa ?cam|amcrest|foscam|lorex|swann|annke|wansview|vstarcam|sricam|zmodo|blurams|tp-?link ?cam"),
+        Rule(lead("wyze|blink|arlo|eufy ?cam|eufycam|reolink|hikvision|dahua|ezviz|imou|tapo[-_ ]?c[0-9]|nest ?cam|^yi[-_ ]|kasa ?cam|amcrest|foscam|lorex|swann|annke|wansview|vstarcam|sricam|zmodo|blurams|tp-?link ?cam"),
             CAMERA, MEDIUM, "Name is a security-camera brand"),
         Rule(r("ring[-_ ]?(cam|doorbell|stick|spotlight|setup)|doorbell"), CAMERA, MEDIUM, "Name looks like a video doorbell / camera"),
         Rule(r("gopro|insta360|70mai|dash ?cam|dashcam|viofo|nextbase|garmin ?dash|osmo ?action|akaso"), CAMERA, MEDIUM, "Name looks like an action / dash camera"),
@@ -65,15 +74,15 @@ object Classifier {
 
     /** Applied to manufacturer names (from the MAC OUI or Bluetooth company ID). */
     private val VENDOR_RULES = listOf(
-        Rule(r("flock safety"), FLOCK, HIGH, "MAC address registered to Flock Safety"),
-        Rule(r("hikvision|dahua|ezviz|reolink|amcrest|foscam|wyze|arlo|blink|ring llc|eufy|imou|uniview|vivotek|axis communications|hanwha|lorex|swann|annke|xiongmai|vstarcam|wansview|zmodo|sricam|verkada|rhombus|avigilon|mobotix|pelco|milestone|tiandy|kedacom|uniarch|jovision|hipcam|shenzhen gwell|gwelltimes|tenvis|escam|ctronics|jooan|yi technology|shanghai xiaoyi|ubiquiti.*camera|meari|xiaovv|vimtag|cloudedge"),
+        Rule(word("flock safety"), FLOCK, HIGH, "MAC address registered to Flock Safety"),
+        Rule(word("hikvision|dahua|ezviz|reolink|amcrest|foscam|wyze|arlo|blink|^ring llc|eufy|imou|uniview|vivotek|axis communications|hanwha (vision|techwin)|lorex|swann|annke|xiongmai|vstarcam|wansview|zmodo|sricam|verkada|rhombus|avigilon|mobotix|pelco|milestone systems|tiandy|kedacom|uniarch|jovision|hipcam|shenzhen gwell|gwelltimes|tenvis|escam|ctronics|jooan|yi technology|shanghai xiaoyi|ubiquiti.*camera|meari|xiaovv|vimtag|cloudedge"),
             CAMERA, MEDIUM, "Manufacturer makes security / IP cameras"),
-        Rule(r("gopro|insta360|arashi vision|70mai|viofo|nextbase|dji"), CAMERA, LOW, "Manufacturer makes action / dash / drone cameras"),
-        Rule(r("axon enterprise|taser international|digital ally|watchguard|getac|wolfcom|reveal media|utility,? inc|coban"), BODY_CAM, MEDIUM, "Manufacturer makes police body cameras"),
-        Rule(r("motorola solutions|vigilant solutions|genetec|neology|leonardo|elsag|kapsch"), FLOCK, LOW, "Manufacturer makes police / ALPR equipment"),
-        Rule(r("luxottica"), SMART_GLASSES, HIGH, "Luxottica (makes the Ray-Ban/Oakley Meta camera glasses)"),
-        Rule(r("snapchat|snap inc"), SMART_GLASSES, MEDIUM, "Snap (makes Spectacles camera glasses)"),
-        Rule(r("tile,? inc|chipolo|pebblebee"), TRACKER, MEDIUM, "Tracker manufacturer"),
+        Rule(word("gopro|insta360|arashi vision|70mai|viofo|nextbase|dji"), CAMERA, LOW, "Manufacturer makes action / dash / drone cameras"),
+        Rule(word("axon enterprise|taser international|digital ally|watchguard video|getac|wolfcom|reveal media|^utility,? inc|coban"), BODY_CAM, MEDIUM, "Manufacturer makes police body cameras"),
+        Rule(word("motorola solutions|vigilant solutions|genetec|neology|leonardo|elsag|kapsch"), FLOCK, LOW, "Manufacturer makes police / ALPR equipment"),
+        Rule(word("luxottica"), SMART_GLASSES, HIGH, "Luxottica (makes the Ray-Ban/Oakley Meta camera glasses)"),
+        Rule(word("snapchat|snap inc"), SMART_GLASSES, MEDIUM, "Snap (makes Spectacles camera glasses)"),
+        Rule(word("tile,? inc|chipolo|pebblebee"), TRACKER, MEDIUM, "Tracker manufacturer"),
     )
 
     private fun applyRules(text: String?, rules: List<Rule>, prefix: String = ""): List<Flag> {

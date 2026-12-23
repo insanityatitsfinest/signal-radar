@@ -30,6 +30,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.signalradar.app.scan.CRUISER_CATEGORY
 import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Device
 import com.signalradar.app.scan.Heading
@@ -60,23 +62,41 @@ import com.signalradar.app.scan.ScanEngine
 import com.signalradar.app.scan.Source
 import com.signalradar.app.scan.shortVendor
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
 
 private val RANGES = listOf(5.0, 10.0, 25.0, 50.0, 100.0, 500.0, 2000.0)
 
+/** Rings at round distances for each range, so labels read 1 m, 2 m, 5 m… instead of 1.3 m, 4.1 m. */
+private val RINGS = mapOf(
+    5.0 to listOf(1.0, 2.0, 3.0, 5.0),
+    10.0 to listOf(1.0, 2.0, 5.0, 10.0),
+    25.0 to listOf(2.0, 5.0, 10.0, 25.0),
+    50.0 to listOf(5.0, 10.0, 25.0, 50.0),
+    100.0 to listOf(10.0, 25.0, 50.0, 100.0),
+    500.0 to listOf(25.0, 100.0, 250.0, 500.0),
+    2000.0 to listOf(100.0, 500.0, 1000.0, 2000.0),
+)
+
+/** Smallest range that fits most nearby radio devices (map cameras only count when nothing else is shown). */
+private fun autoRange(list: List<Device>): Double {
+    val radio = list.filter { it.geoDistanceM == null }.mapNotNull { it.freshDistanceM }
+    val pick = (radio.ifEmpty { list.mapNotNull { it.freshDistanceM } }).sorted()
+    if (pick.isEmpty()) return 25.0
+    val p80 = pick[((pick.size - 1) * 0.8).toInt()]
+    return RANGES.firstOrNull { it >= p80 } ?: RANGES.last()
+}
+
 private data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, val directional: Boolean)
 
 /** Log scale so devices at 1 m and 40 m both stay readable. */
 private fun radiusFrac(dist: Double, range: Double) = (ln(1 + dist) / ln(1 + range)).toFloat()
-private fun fracToDist(f: Float, range: Double) = exp(f * ln(1 + range)) - 1
 
 private fun hashAngle(key: String): Float = ((key.hashCode().toLong() and 0xFFFFFFFFL) % 3600L) / 10f
 
 private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float, cy: Float, radius: Float): List<Blip> =
     list.mapNotNull { d ->
-        val dist = d.estDistanceM ?: return@mapNotNull null
+        val dist = d.freshDistanceM ?: return@mapNotNull null
         val trueBearing = d.geoBearingDeg?.toFloat() ?: d.estBearingDeg
         val angle = if (trueBearing != null) trueBearing - heading else hashAngle(d.key)
         val frac = radiusFrac(dist, range)
@@ -89,27 +109,40 @@ private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float,
 fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
-    var rangeIdx by rememberSaveable { mutableIntStateOf(2) }
+    val indoors by ScanEngine.indoors.collectAsState()
+    var rangeIdx by rememberSaveable { mutableIntStateOf(-1) } // -1 = Auto
     var showBle by rememberSaveable { mutableStateOf(true) }
     var showBt by rememberSaveable { mutableStateOf(true) }
     var showWifi by rememberSaveable { mutableStateOf(true) }
     var showAlpr by rememberSaveable { mutableStateOf(true) }
+    var showPineapple by rememberSaveable { mutableStateOf(true) }
+    var showCruisers by rememberSaveable { mutableStateOf(true) }
     var threatsOnly by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
-    val range = RANGES[rangeIdx]
     val now = System.currentTimeMillis()
 
     val shown = devices.filter { d ->
+        val isCruiser = d.category == CRUISER_CATEGORY
         val srcOk = when (d.source) {
             Source.BLE -> showBle
             Source.CLASSIC -> showBt
             Source.WIFI -> showWifi
             Source.ALPR -> showAlpr
+            Source.PINEAPPLE -> showPineapple
             Source.LAN -> false
         }
-        val fresh = d.source == Source.ALPR || now - d.lastSeen < 90_000
-        srcOk && fresh && (!threatsOnly || d.hasThreat(Confidence.MEDIUM))
-    }.sortedByDescending { it.smoothRssi ?: -50f }.take(120)
+        val fresh = d.source == Source.ALPR || !d.isStale
+        val cruiserOk = !isCruiser || showCruisers
+        srcOk && fresh && cruiserOk && (!threatsOnly || d.hasThreat(Confidence.MEDIUM) || isCruiser)
+    }.sortedByDescending { if (it.category == CRUISER_CATEGORY) 1000f else (it.smoothRssi ?: -50f) }.take(120)
+
+    // Auto range only grows right away; it shrinks once things are well inside, so the rings don't flicker.
+    var autoR by rememberSaveable { mutableStateOf(25.0) }
+    val target = autoRange(shown)
+    LaunchedEffect(target) {
+        if (target > autoR || target * 2.5 < autoR) autoR = target
+    }
+    val range = if (rangeIdx in RANGES.indices) RANGES[rangeIdx] else autoR
 
     val sweepT = rememberInfiniteTransition(label = "sweep")
     val sweep by sweepT.animateFloat(0f, 360f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "sweepAngle")
@@ -170,11 +203,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                 radius, center,
             )
             // rings + labels
-            for (i in 1..4) {
-                val f = i / 4f
+            for (ringM in RINGS[range] ?: listOf(range / 4, range / 2, range * 3 / 4, range)) {
+                val f = radiusFrac(ringM, range)
                 drawCircle(Palette.green.copy(alpha = 0.25f), radius * f, center, style = Stroke(1.5f))
                 drawContext.canvas.nativeCanvas.drawText(
-                    Rssi.formatDistance(fracToDist(f, range)), cx + 6f, cy - radius * f + 26f, ringPaint
+                    Rssi.formatRound(ringM), cx + 6f, cy - radius * f + 26f, ringPaint
                 )
             }
             drawLine(Palette.green.copy(alpha = 0.15f), Offset(cx - radius, cy), Offset(cx + radius, cy), 1f)
@@ -207,16 +240,21 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
             var labels = 0
             for (b in blips.sortedBy { it.d.hasThreat(Confidence.MEDIUM) }) {
                 val d = b.d
+                val isCruiser = d.category == CRUISER_CATEGORY
                 val threat = d.topFlag?.takeIf { it.confidence != Confidence.LOW }
-                val base = if (threat != null) confColor(threat.confidence) else sourceColor(d.source)
+                val base = when {
+                    isCruiser -> Color(0xFFFF3333) // High-visibility red for cruisers
+                    threat != null -> confColor(threat.confidence)
+                    else -> sourceColor(d.source)
+                }
                 val bAngle = Math.toDegrees(kotlin.math.atan2((b.pos.x - cx).toDouble(), (cy - b.pos.y).toDouble())).toFloat()
                 val lag = Heading.norm(sweep - Heading.norm(bAngle))
                 val glow = if (lag < 60f) 1f - lag / 60f else 0f
                 val age = (now - d.lastSeen) / 1000f
-                val alpha = if (d.source == Source.ALPR) 1f else (1f - age / 90f).coerceIn(0.25f, 1f)
+                val alpha = if (d.source == Source.ALPR) 1f else (1f - age / 150f).coerceIn(0.25f, 1f)
                 val r = 7f + 9f * (d.smoothRssi?.let { Rssi.strength(it) } ?: 0.5f)
-                drawBlip(b, base, r, alpha, glow, threat != null, pulse, selected == d.key)
-                if (labels < 10 && (threat != null || selected == d.key || (d.smoothRssi ?: -100f) > -70f)) {
+                drawBlip(b, base, r, alpha, glow, threat != null || isCruiser, pulse, selected == d.key)
+                if (labels < 10 && (threat != null || isCruiser || selected == d.key || (d.smoothRssi ?: -100f) > -70f)) {
                     labels++
                     labelPaint.color = base.copy(alpha = alpha).toArgb()
                     val name = d.name ?: d.vendor?.let { shortVendor(it) } ?: continue
@@ -240,7 +278,10 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                         Text(sel.displayName, fontWeight = FontWeight.Bold)
                         Text(listOfNotNull(sel.vendor?.let { shortVendor(it) }, sel.category).joinToString(" · "), fontSize = 12.sp, color = Palette.muted)
                         Text(
-                            listOfNotNull(sel.rssi?.let { "$it dBm" }, "~" + Rssi.formatDistance(sel.estDistanceM)).joinToString(" · "),
+                            listOfNotNull(
+                                sel.rssi?.let { "$it dBm" },
+                                if (sel.isStale) "not heard lately" else Rssi.formatRange(sel.freshDistanceM, sel.distanceIsMeasured),
+                            ).joinToString(" · "),
                             fontSize = 13.sp, color = sourceColor(sel.source),
                         )
                         sel.topFlag?.let { Text(it.kind.label + " — " + it.confidence.label, color = confColor(it.confidence), fontSize = 12.sp) }
@@ -252,23 +293,43 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Range", color = Palette.muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            FilterChip(
+                selected = rangeIdx !in RANGES.indices, onClick = { rangeIdx = -1 },
+                label = { Text("Auto" + if (rangeIdx !in RANGES.indices) " (${Rssi.formatRound(autoR)})" else "") },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
+            )
             RANGES.forEachIndexed { i, r ->
                 FilterChip(
                     selected = rangeIdx == i, onClick = { rangeIdx = i },
-                    label = { Text(Rssi.formatDistance(r).replace(".0", "")) },
+                    label = { Text(Rssi.formatRound(r)) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
                 )
             }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Where", color = Palette.muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            FilterChip(
+                selected = indoors, onClick = { ScanEngine.setIndoors(true) }, label = { Text("Indoors") },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
+            )
+            FilterChip(
+                selected = !indoors, onClick = { ScanEngine.setIndoors(false) }, label = { Text("Outdoors") },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
+            )
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LegendChip("BLE", Palette.ble, showBle) { showBle = !showBle }
             LegendChip("Bluetooth", Palette.classic, showBt) { showBt = !showBt }
             LegendChip("Wi-Fi", Palette.wifi, showWifi) { showWifi = !showWifi }
             LegendChip("ALPR map", Palette.alpr, showAlpr) { showAlpr = !showAlpr }
+            LegendChip("Pineapple", Palette.pineapple, showPineapple) { showPineapple = !showPineapple }
+            LegendChip("Cruisers", Color(0xFFFF3333), showCruisers) { showCruisers = !showCruisers }
             LegendChip("Threats only", Palette.red, threatsOnly) { threatsOnly = !threatsOnly }
         }
         Text(
-            "Distance comes from signal strength (rough: walls and bodies change it a lot). Filled dots with a ring " +
+            "Distance comes from signal strength, so it's shown as a range: walls and bodies change it a lot. " +
+                "Pick Indoors or Outdoors to match where you are, and use \"I'm 1 m away\" on a device's page to " +
+                "calibrate it. Dots fade once a device hasn't been heard for a while. Filled dots with a ring " +
                 "have a real direction — mapped ALPR cameras, or devices you've done a 360° sweep on. Other dots are " +
                 "placed at a fixed spot around the ring. Hold the phone flat, top pointing ahead.",
             fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(16.dp),

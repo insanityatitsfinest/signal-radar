@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP is allowed because LAN scans and the Wi-Fi Pineapple API only speak HTTP.
+     The app only sends plain HTTP to local-network addresses (see Pineapple.isLocalHost);
+     every internet service it uses is HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,26 @@
+# Weekly pull requests for outdated or vulnerable dependencies and GitHub Actions.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # One pull request per ecosystem, and no major-version jumps (those need a manual look).
+    groups:
+      all:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    # One pull request per ecosystem, and no major-version jumps (those need a manual look).
+    groups:
+      all:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    open-pull-requests-limit: 5

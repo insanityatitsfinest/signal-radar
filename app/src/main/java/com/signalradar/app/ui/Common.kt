@@ -51,6 +51,7 @@ object Palette {
     val wifi = Color(0xFFFFD54D)
     val lan = Color(0xFFC77DFF)
     val alpr = Color(0xFFFF8A3D)
+    val pineapple = Color(0xFF00E5A8)
     val red = Color(0xFFFF4D4D)
     val amber = Color(0xFFFFB020)
 }
@@ -78,6 +79,7 @@ fun sourceColor(s: Source) = when (s) {
     Source.WIFI -> Palette.wifi
     Source.LAN -> Palette.lan
     Source.ALPR -> Palette.alpr
+    Source.PINEAPPLE -> Palette.pineapple
 }
 
 fun confColor(c: Confidence) = when (c) {
@@ -159,7 +161,10 @@ fun DeviceRow(d: Device, now: Long, onClick: () -> Unit) {
                         SignalBars(d.smoothRssi, c)
                     }
                 }
-                Text("~" + Rssi.formatDistance(d.estDistanceM), fontSize = 12.sp, color = Palette.text)
+                Text(
+                    if (d.isStale) "not heard lately" else Rssi.formatRange(d.freshDistanceM, d.distanceIsMeasured),
+                    fontSize = 12.sp, color = if (d.isStale) Palette.muted else Palette.text,
+                )
                 if (d.source != Source.ALPR && d.source != Source.LAN) {
                     Text(ageText(now - d.lastSeen), fontSize = 11.sp, color = Palette.muted)
                 }

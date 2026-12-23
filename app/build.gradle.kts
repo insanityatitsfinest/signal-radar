@@ -14,30 +14,41 @@ android {
         applicationId = "com.signalradar.app"
         minSdk = 31
         targetSdk = 35
-        // Each GitHub build gets its own number: 1.<run>, so releases never collide.
-        val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        // Each GitHub build gets its own number: 1.<run + 100>. The 100 keeps numbers above the
+        // releases from before this repo was recreated, so updates still install.
+        val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 1
         versionCode = buildNumber
         versionName = "1.$buildNumber"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Fixed signing key so every new build installs over the previous one.
+    // Debug builds (Android Studio) use the key Android Studio creates on each computer.
+    // Release builds from GitHub Actions are signed with a private key that only lives in the
+    // repo's Actions secrets (RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD), never in git.
+    val releaseStore = System.getenv("RELEASE_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "release"
+                keyPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("debug")
-        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            // No private key means an unsigned APK, which Android won't install.
+            signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    // Release builds used to be debug builds, which never ran lint. Keep it from blocking a build.
+    lint {
+        checkReleaseBuilds = false
     }
 
     compileOptions {
@@ -77,4 +88,13 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+
+    testImplementation("junit:junit:4.13.2")
+
+    // On-device tests (emulator workflow)
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

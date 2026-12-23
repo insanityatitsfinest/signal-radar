@@ -81,6 +81,7 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
     var sweepTick by remember { mutableIntStateOf(0) }
     var rttOn by remember { mutableStateOf(false) }
     var rttMsg by remember { mutableStateOf<String?>(null) }
+    var calMsg by remember(key) { mutableStateOf<String?>(null) }
     val now = System.currentTimeMillis()
 
     // Faster Wi-Fi refresh while hunting a Wi-Fi device (works fully if scan throttling is off in Developer options)
@@ -183,6 +184,25 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                             }
                             Switch(checked = beep, onCheckedChange = { beep = it })
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Calibrate distance", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    calMsg ?: if (d.calibrated) "Calibrated: ${d.measuredPower} dBm at 1 m"
+                                    else "Stand about 1 m (3 ft) from it for a few seconds, then tap",
+                                    fontSize = 12.sp, color = Palette.muted,
+                                )
+                            }
+                            if (d.calibrated) {
+                                OutlinedButton(onClick = { ScanEngine.clearCalibration(key); calMsg = null }) { Text("Reset") }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Button(onClick = {
+                                calMsg = ScanEngine.calibrate(key)?.let { "Calibrated: $it dBm at 1 m" }
+                                    ?: "Need a few fresh readings first. Wait a moment and try again."
+                            }) { Text("I'm 1 m away") }
+                        }
                         if (d.rttCapable) {
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -273,8 +293,19 @@ private fun FindPanel(d: Device, now: Long) {
                 Text(" dBm", fontSize = 18.sp, color = color, modifier = Modifier.padding(bottom = 10.dp))
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("~" + Rssi.formatDistance(d.estDistanceM), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text(if (d.distanceIsMeasured) "measured (RTT)" else "estimated", fontSize = 12.sp, color = Palette.muted)
+                    Text(
+                        if (d.isStale) "—" else Rssi.formatRange(d.freshDistanceM, d.distanceIsMeasured),
+                        fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        when {
+                            d.isStale -> "not heard lately"
+                            d.distanceIsMeasured -> "measured (RTT)"
+                            d.calibrated -> "estimated · calibrated"
+                            else -> "estimated"
+                        },
+                        fontSize = 12.sp, color = Palette.muted,
+                    )
                 }
             }
             LinearProgressIndicator(
