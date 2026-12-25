@@ -70,4 +70,36 @@ class SignalQualityTest {
         assertNotEquals(previous, rotated)
         assertNotEquals(rotated, cache.frame(devices, 90f, 100.0, 720f, 720f, true, 119L))
     }
+
+    @Test fun timeRadarGeometry() {
+        val now = System.currentTimeMillis()
+        val devices = List(120) { i ->
+            Device("s$i", Source.ALPR, "", null, null, "", null, null, -60, now, now,
+                1, false, emptyList(), emptyList(), geoBearingDeg = i * 3.0, geoDistanceM = i + 5.0)
+        }
+        // Same frame method in both runs. Force a miss on every frame for the baseline.
+        fun run(cached: Boolean): Pair<Long, Float> {
+            val layout = com.signalradar.app.ui.RadarLayout()
+            var sum = 0f
+            val start = System.nanoTime()
+            repeat(600) { frame ->
+                val blips = layout.frame(devices, (frame / 6).toFloat(), 100.0, 900f, 900f,
+                    true, if (cached) frame / 30L else frame.toLong())
+                sum += blips[frame % 120].pos.x
+            }
+            return (System.nanoTime() - start) to sum
+        }
+        val before = mutableListOf<Long>()
+        val after = mutableListOf<Long>()
+        repeat(12) { i ->
+            val first = run(i % 2 == 0)
+            val second = run(i % 2 != 0)
+            assertEquals(first.second, second.second, 0f)
+            if (i >= 3) {
+                before.add(if (i % 2 == 0) second.first else first.first)
+                after.add(if (i % 2 == 0) first.first else second.first)
+            }
+        }
+        println("RADAR_REPLAY frames=600 devices=120 uncachedNs=${before.sorted()[4]} cachedNs=${after.sorted()[4]}")
+    }
 }
