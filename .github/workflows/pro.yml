@@ -73,6 +73,8 @@ jobs:
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
+          adb shell wm size 1080x2400
+          adb shell wm density 320
           adb shell input keyevent 82
           adb install pro/build/outputs/apk/release/pro-release.apk
           adb shell am start -W -n com.signalradar.pro/.MainActivity
@@ -84,4 +86,4 @@ jobs:
           VERSION="1.$GITHUB_RUN_NUMBER"
           APK="SignalRadar-Pro-$VERSION.apk"
           cp pro/build/outputs/apk/release/pro-release.apk "$APK"
-          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Local hardware and network dashboard, opt-in VPN app blocking, security audits, scheduled reports, optional AI and read-only root diagnostics. VPN blocking replaces other VPNs."
+          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Hardware and network dashboard, Bluetooth controller capabilities, local firewall, signer checks, scheduled reports, optional local or HTTPS model client and read-only root health snapshots. VPN blocking replaces other VPNs."

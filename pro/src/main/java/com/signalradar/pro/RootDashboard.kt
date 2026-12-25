@@ -58,6 +58,9 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
     var job by remember { mutableStateOf<Job?>(null) }
     var message by remember { mutableStateOf("Ready for a one-time check") }
     var groups by remember { mutableStateOf(emptyList<ReadingGroup>()) }
+    var owners by remember { mutableStateOf(mapOf<String,String>()) }
+    var lastCounts by remember { mutableStateOf(mapOf<String,String>()) }
+    var opened by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<String?>(null) }
     Panel("ROOT  /  LOCAL DIAGNOSTICS") {
         Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved file hashes persist after leaving this tab.")
@@ -69,6 +72,10 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
                 job=scope.launch {
                     try {
                         groups=snapshot(context)
+                        val counts=groups.find { it.title.startsWith("Established TCP") }?.rows.orEmpty().toMap()
+                        owners=context.visibleApps().groupBy { "UID "+it.uid }.mapValues { entry->entry.value.joinToString { it.title } }
+                        opened=if(lastCounts.isEmpty()) "" else counts.keys.minus(lastCounts.keys).joinToString { owners[it] ?: it }
+                        lastCounts=counts
                         message="Root verified · "+DateFormat.getTimeInstance().format(Date())
                     } catch(e:TimeoutCancellationException) {
                         message="Timed out. Check your root manager and retry."
@@ -85,6 +92,7 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
         } else OutlinedButton(onClick={job?.cancel()}) { Text("Cancel") }
     }
     if(groups.isNotEmpty()) Text("Tap a section to expand. Missing readings are hidden. Network totals are cumulative. Thermal values use raw units. Bars assume millidegrees and scale to 100 °C.")
+    if(opened.isNotBlank()) Text("New active TCP owners since previous snapshot: $opened")
     val baseline=context.getSharedPreferences("integrity",0)
     var trusted by remember { mutableStateOf(baseline.getString("files",null)) }
     groups.forEach { group ->
@@ -112,7 +120,7 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Text(label,Modifier.weight(1f))
+                    Text(owners[label]?.let { "$it · $label" } ?: label,Modifier.weight(1f))
                     Text(value,Modifier.weight(1f),color=MaterialTheme.colorScheme.primary)
                 }
             }

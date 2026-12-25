@@ -57,6 +57,10 @@ for u in /sys/bus/usb/devices/*; do
     done
   done
 done
+section "Established TCP · counts by app UID"
+if [ -r /proc/net/tcp ]; then
+    awk '$4=="01" && $8 ~ /^[0-9]+$/ {n[$8]++} END {for(uid in n) printf "UID %s\t%d\n",uid,n[uid]}' /proc/net/tcp /proc/net/tcp6
+fi
 section "Power"
 b=/sys/class/power_supply/battery
 field "Battery" "$b/capacity" "%"

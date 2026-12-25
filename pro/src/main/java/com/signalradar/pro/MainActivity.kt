@@ -131,6 +131,8 @@ class MainActivity: ComponentActivity() {
     @Composable private fun Dashboard() {
         var tab by remember { mutableIntStateOf(5) }
         val monitor=remember { Monitor(applicationContext) }
+        var bands by remember { mutableStateOf(listOf<String>()) }
+        var lastFreq by remember { mutableIntStateOf(0) }
         var samples by remember { mutableStateOf(listOf<Int>()) }
         var wifi by remember { mutableStateOf<WifiInfo?>(null) }
         var paired by remember { mutableStateOf(listOf<BluetoothDevice>()) }
@@ -148,6 +150,12 @@ class MainActivity: ComponentActivity() {
                 if(network!=last) samples=emptyList()
                 last=network
                 wifi=cm.getNetworkCapabilities(network)?.transportInfo as? WifiInfo
+                val freq=wifi?.frequency ?: 0
+                if(freq!=lastFreq) {
+                    val entry=java.text.DateFormat.getTimeInstance().format(java.util.Date())+" · "+if(freq==0) "Wi-Fi info unavailable" else "$freq MHz"
+                    bands=(listOf(entry)+bands).take(8)
+                    lastFreq=freq
+                }
                 wifi?.rssi?.takeIf { it in -126..0 }?.let { samples=(samples+it).takeLast(60) }
                 paired=if(linked) runCatching { adapter?.bondedDevices?.sortedBy { it.name }.orEmpty() }.getOrDefault(emptyList()) else emptyList()
                 usb=manager?.deviceList?.values.orEmpty().associate {
@@ -159,7 +167,7 @@ class MainActivity: ComponentActivity() {
                 if(lost.isNotEmpty()) event="Saved USB model disconnected · "+lost.joinToString { it.removePrefix("usb_") }
                 previous=present
                 runCatching { monitor.sample(present,wifi?.rssi) }
-                delay(2000)
+                delay(if(monitor.economy) 8000L else 2000L)
             }
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=18.dp),
@@ -204,8 +212,14 @@ class MainActivity: ComponentActivity() {
                                 Text(samples.lastOrNull()?.let { "$it dBm" } ?: "Waiting…",fontSize=38.sp)
                                 Text("${info.frequency} MHz   ·   Channel ${channel(info.frequency) ?: "—"}")
                                 Text("Link speed   ${info.linkSpeed} Mbps",color=muted)
+                                Text("RX ${info.rxLinkSpeedMbps} · TX ${info.txLinkSpeedMbps} Mbps")
+                                Text("Maximum supported RX ${info.maxSupportedRxLinkSpeedMbps} · TX ${info.maxSupportedTxLinkSpeedMbps} Mbps")
                             }
                             OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}) { Text("Wi-Fi settings") }
+                        }
+                        if(bands.isNotEmpty()) Panel("LINK CHANGES  /  THIS SESSION") {
+                            Text(bands.joinToString("\n"))
+                            Text("Channel changes can occur without roaming.",color=muted)
                         }
                         Panel("SIGNAL HISTORY") {
                             Canvas(Modifier.fillMaxWidth().height(140.dp)) {
@@ -223,6 +237,13 @@ class MainActivity: ComponentActivity() {
                             else Text("Select a paired BLE device to list its GATT services. No values are written.",color=muted)
                             OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}) { Text("Bluetooth settings") }
                             if(detail.isNotBlank()) Text(detail)
+                        }
+                        if(linked) Panel("BLUETOOTH CONTROLLER") {
+                            val radio=getSystemService(BluetoothManager::class.java)?.adapter
+                            Text(runCatching {
+                                if(radio==null || !radio.isEnabled) "Bluetooth unavailable or off"
+                                else "LE 2M PHY · ${radio.isLe2MPhySupported}\nCoded PHY · ${radio.isLeCodedPhySupported}\nExtended advertising · ${radio.isLeExtendedAdvertisingSupported}\nHardware filtering · ${radio.isOffloadedFilteringSupported}"
+                            }.getOrDefault("Controller details unavailable"))
                         }
                         if(linked) paired.forEach { device ->
                             val name=device.name ?: "Paired Bluetooth"

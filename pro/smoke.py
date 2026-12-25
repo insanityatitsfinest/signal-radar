@@ -8,8 +8,11 @@ def find(text, tap=False):
     labels=[]
     for attempt in range(6):
         time.sleep(1)
-        shell("uiautomator","dump","/sdcard/view.xml")
-        tree=ET.fromstring(shell("cat","/sdcard/view.xml"))
+        try:
+            shell("uiautomator","dump","/sdcard/view.xml")
+            tree=ET.fromstring(shell("cat","/sdcard/view.xml"))
+        except (subprocess.SubprocessError,ET.ParseError):
+            continue
         labels=[n.get("text","") for n in tree.iter()]
         for n in tree.iter():
             if (text in n.get("text","") if not tap else text == n.get("text","")):
@@ -33,4 +36,8 @@ find("USB HOST")
 find("Sections ▾",True)
 find("Root",True)
 find("Run root check")
+for tab,heading in [("Network","DEVICE TRAFFIC"),("Firewall","LOCAL FIREWALL"),("Hardware","PROCESSOR"),("Security","PATCH ADVISORIES"),("Automation","WHILE PRO IS OPEN"),("AI","OFFLINE CHECKS"),("Reports","LOCAL HISTORY")]:
+    find("Sections ▾",True)
+    find(tab,True)
+    find(heading)
 print("Smoke test complete")
