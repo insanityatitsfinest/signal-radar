@@ -30,6 +30,14 @@ internal fun securityNote(mode: String?) = when (mode) {
     else -> "Security mode unknown."
 }
 
+internal fun characteristicSummary(label: String, id: String, characteristics: List<String>): String =
+    buildString {
+        appendLine(label)
+        appendLine(id)
+        append("Characteristics · " + characteristics.size)
+        for (uuid in characteristics) append("\n  • " + uuid)
+    }
+
 @SuppressLint("MissingPermission")
 private suspend fun services(ctx: Context, address: String): String {
     val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return "Bluetooth unavailable."
@@ -49,15 +57,17 @@ private suspend fun services(ctx: Context, address: String): String {
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) { reply.complete("Discovery failed ($status)."); return }
             reply.complete(runCatching {
-                val ids = gatt.services.map { it.uuid.toString() }.distinct()
-                if (ids.isEmpty()) "No services reported." else ids.joinToString("\n") { id ->
-                    when (id) {
+                val ids = gatt.services
+                if (ids.isEmpty()) "No services reported." else ids.joinToString("\n\n") { service ->
+                    val id = service.uuid.toString()
+                    val label = when (id) {
                         "0000180f-0000-1000-8000-00805f9b34fb" -> "Battery Service"
                         "0000180a-0000-1000-8000-00805f9b34fb" -> "Device Information"
                         "00001800-0000-1000-8000-00805f9b34fb" -> "Generic Access"
                         "00001801-0000-1000-8000-00805f9b34fb" -> "Generic Attribute"
-                        else -> id
+                        else -> "Service"
                     }
+                    characteristicSummary(label, id, service.characteristics.map { it.uuid.toString() })
                 }
             }.getOrDefault("Services unavailable."))
         }
@@ -108,11 +118,11 @@ fun DeviceReview(d: Device, foreground: Boolean) {
                     catch (e: Exception) { "Bluetooth unavailable. Try again." }
                 loading = false
             }
-            Text("Paired accessories only. Connects briefly to list GATT services without reading or writing characteristic values.")
+            Text("Paired accessories only. Connects briefly to list GATT services and characteristic UUIDs without reading or writing characteristic values.")
             OutlinedButton(enabled = foreground && (loading || connectable != "no"), onClick = { loading = !loading }) {
                 Text(if (loading) "Cancel" else "Connect to paired device for GATT")
             }
-            if (result.isNotBlank()) Text(result)
+            if (result.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(result) }
         }
     }
 }
