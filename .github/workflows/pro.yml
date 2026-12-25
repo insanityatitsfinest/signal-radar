@@ -65,4 +65,4 @@ jobs:
           VERSION="1.$GITHUB_RUN_NUMBER"
           APK="SignalRadar-Pro-$VERSION.apk"
           cp pro/build/outputs/apk/release/pro-release.apk "$APK"
-          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Optional read-only Root tab for USB driver binding, network counters, power, thermal, CPU, GPU, memory and boot diagnostics. USB detection does not enable external Wi-Fi drivers."
+          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Local hardware and network dashboard, opt-in VPN app blocking, security audits, scheduled reports, optional AI and read-only root diagnostics. VPN blocking replaces other VPNs."

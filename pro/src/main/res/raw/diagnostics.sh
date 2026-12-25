@@ -94,5 +94,29 @@ for z in /sys/class/thermal/thermal_zone*; do
   IFS= read -r label < "$z/type"
   field "$label" "$z/temp" " raw"
 done
+section "Kernel modules"
+if [ -r /proc/modules ]; then
+  while read -r mod bytes uses rest; do
+    row "$mod" "$bytes" " bytes"
+  done < /proc/modules
+fi
+section "Magisk modules"
+for mod in /data/adb/modules/*; do
+  [ -d "$mod" ] || continue
+  state="Installed"
+  [ -e "$mod/disable" ] && state="Disabled"
+  [ -e "$mod/remove" ] && state="Pending removal"
+  row "$(basename "$mod")" "$state"
+done
+section "Storage wear indicators"
+for f in /sys/class/block/mmcblk0/device/life_time /sys/class/block/mmcblk0/device/pre_eol_info /sys/bus/platform/drivers/ufshcd-qcom/*/health_descriptor/*; do
+  [ -f "$f" ] && field "$(basename "$f")" "$f"
+done
+section "Wake sources · cumulative"
+if [ -r /sys/kernel/debug/wakeup_sources ]; then
+  while read -r source count events rest; do
+    [ "$source" = name ] || row "$source" "$count" " activations"
+  done < /sys/kernel/debug/wakeup_sources
+fi
 printf 'PRO_END\n'
 exit 0

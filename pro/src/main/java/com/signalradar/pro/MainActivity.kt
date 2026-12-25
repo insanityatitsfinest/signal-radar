@@ -129,7 +129,8 @@ class MainActivity: ComponentActivity() {
         }
     }
     @Composable private fun Dashboard() {
-        var tab by remember { mutableIntStateOf(0) }
+        var tab by remember { mutableIntStateOf(5) }
+        val monitor=remember { Monitor(applicationContext) }
         var samples by remember { mutableStateOf(listOf<Int>()) }
         var wifi by remember { mutableStateOf<WifiInfo?>(null) }
         var paired by remember { mutableStateOf(listOf<BluetoothDevice>()) }
@@ -157,6 +158,7 @@ class MainActivity: ComponentActivity() {
                 val lost=(previous-present).filter { prefs.getBoolean(it,false) }
                 if(lost.isNotEmpty()) event="Saved USB model disconnected · "+lost.joinToString { it.removePrefix("usb_") }
                 previous=present
+                runCatching { monitor.sample(present,wifi?.rssi) }
                 delay(2000)
             }
         }
@@ -165,7 +167,7 @@ class MainActivity: ComponentActivity() {
             Spacer(Modifier.height(6.dp))
             Text("SignalRadar  PRO",fontSize=27.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf("Wi-Fi","Bluetooth","USB","Root","Saved").forEachIndexed { i,s ->
+                mapOf(5 to "Home",0 to "Wi-Fi",1 to "Bluetooth",2 to "USB",3 to "Root",6 to "Network",7 to "Firewall",8 to "Hardware",9 to "Security",10 to "Automation",11 to "AI",12 to "Reports",4 to "Saved").forEach { (i,s) ->
                     FilterChip(selected=tab==i,onClick={tab=i},label={Text(s,fontSize=12.sp)})
                 }
             }
@@ -176,7 +178,12 @@ class MainActivity: ComponentActivity() {
                     Text(event)
                     TextButton(onClick={event=""}) { Text("Dismiss") }
                 }
+                if(monitor.alert.isNotEmpty()) Panel("UPDATE") {
+                    Text(monitor.alert)
+                    TextButton(onClick={monitor.alert=""}){Text("Dismiss")}
+                }
                 when(tab) {
+                    in 5..12 -> Suite(tab,monitor)
                     0 -> {
                         Panel("CURRENT WI-FI  /  RSSI") {
                             val info=wifi
