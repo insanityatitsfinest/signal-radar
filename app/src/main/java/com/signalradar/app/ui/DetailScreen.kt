@@ -82,7 +82,11 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
     var rttOn by remember { mutableStateOf(false) }
     var rttMsg by remember { mutableStateOf<String?>(null) }
     var calMsg by remember(key) { mutableStateOf<String?>(null) }
+    val trusted by ScanEngine.trusted.collectAsState()
+    val foreground = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val now = System.currentTimeMillis()
+    val bearing = d?.bearingAtTime(now)
 
     // Faster Wi-Fi refresh while hunting a Wi-Fi device (works fully if scan throttling is off in Developer options)
     LaunchedEffect(key) {
@@ -94,9 +98,10 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
     // Geiger-counter beeps: faster = stronger
     val tone = remember { try { ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (_: Exception) { null } }
     DisposableEffect(Unit) { onDispose { tone?.release() } }
-    LaunchedEffect(beep) {
+    LaunchedEffect(beep, foreground) {
+        if (!foreground) return@LaunchedEffect
         while (beep && isActive) {
-            val s = latest.value?.smoothRssi
+            val s = latest.value?.takeIf { it.audibleAt(System.currentTimeMillis()) }?.smoothRssi
             if (s == null) { delay(500); continue }
             tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
             val strength = Rssi.strength(s)
@@ -105,19 +110,20 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
     }
 
     // 360° sweep: sample RSSI by compass direction
-    LaunchedEffect(sweeping) {
-        if (sweeping) recorder.reset()
-        while (sweeping && isActive) {
-            latest.value?.rssi?.let { r ->
-                if (System.currentTimeMillis() - (latest.value?.lastSeen ?: 0) < 60_000) recorder.add(headingNow.value, r.toFloat())
-            }
-            sweepTick++
-            delay(120)
-        }
+    LaunchedEffect(sweeping, foreground) {
+        recorder.reset()
+        sweepTick++
+        if (!foreground) sweeping = false
+    }
+    LaunchedEffect(sweeping, foreground, d?.signalAt) {
+        val sample = latest.value
+        if (sweeping && foreground && sample?.rssi != null &&
+            recorder.record(headingNow.value, sample.rssi, sample.signalAt, System.currentTimeMillis())) sweepTick++
     }
 
     // Wi-Fi RTT: real distance from round-trip time, if the access point supports it
-    LaunchedEffect(rttOn) {
+    LaunchedEffect(rttOn, foreground) {
+        if (!foreground) return@LaunchedEffect
         if (!rttOn) return@LaunchedEffect
         val rtt = ctx.getSystemService(WifiRttManager::class.java)
         if (rtt == null || !rtt.isAvailable) {
@@ -172,6 +178,11 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
             }
 
             item { FindPanel(d, now) }
+            item {
+                OutlinedButton(modifier = Modifier.padding(horizontal = 16.dp), onClick = {
+                    ScanEngine.trust(if (key in trusted) trusted - key else trusted + key)
+                }) { Text(if (key in trusted) "Trusted • restore alerts" else "Trust this ID and mute alerts") }
+            }
 
             if (d.source != Source.ALPR && d.source != Source.LAN) item {
                 SectionTitle("Hunt it down")
@@ -217,18 +228,19 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                         Text("Direction sweep", fontWeight = FontWeight.SemiBold)
                         Text(
                             "Hold the phone flat in front of your chest and turn slowly in a full circle (about 20 s). " +
-                                "Your body blocks the signal from behind, so it peaks when you face the device." +
+                                "Reflections can move the peak. Estimates expire after two minutes." +
                                 if (d.source == Source.WIFI) " Wi-Fi updates slowly — this works best on Bluetooth devices." else "",
                             fontSize = 12.sp, color = Palette.muted,
                         )
                         Spacer(Modifier.height(8.dp))
-                        SweepPlot(recorder, heading, d.estBearingDeg, sweepTick)
-                        val est = recorder.estimate()
+                        SweepPlot(recorder, heading, bearing, sweepTick)
+                        val est = remember(sweepTick) { recorder.estimate() }
                         Text(
                             when {
+                                sweeping && est == null && recorder.coverage() >= 0.6f -> "No clear peak. Direction unknown."
                                 sweeping && est == null -> "Covered ${(recorder.coverage() * 100).toInt()}% of the circle — keep turning"
                                 sweeping -> "Strongest toward ${est!!.toInt()}° — keep turning or stop to save"
-                                d.estBearingDeg != null -> "Saved direction: ${d.estBearingDeg.toInt()}° (${compass(d.estBearingDeg)}) — shown on the radar"
+                                bearing != null -> "Estimated direction: ${bearing.toInt()}° (${compass(bearing)}) — shown on the radar"
                                 else -> "No direction yet"
                             },
                             fontSize = 13.sp, color = Palette.green,
@@ -236,11 +248,11 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                             Button(onClick = {
                                 if (sweeping) {
-                                    recorder.estimate()?.let { ScanEngine.setEstBearing(key, it) }
+                                    ScanEngine.setEstBearing(key, if (System.currentTimeMillis() - d.signalAt in 0L..1500L) recorder.estimate() else null)
                                 }
                                 sweeping = !sweeping
                             }) { Text(if (sweeping) "Stop & save" else "Start sweep") }
-                            if (d.estBearingDeg != null && !sweeping) OutlinedButton(onClick = { ScanEngine.setEstBearing(key, null) }) { Text("Clear") }
+                            if (bearing != null && !sweeping) OutlinedButton(onClick = { ScanEngine.setEstBearing(key, null) }) { Text("Clear") }
                         }
                     }
                 }
