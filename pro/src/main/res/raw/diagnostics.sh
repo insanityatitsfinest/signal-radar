@@ -1,0 +1,98 @@
+exec 2>/dev/null
+[ "$(id -u)" = 0 ] || exit 1
+printf 'PRO_ROOT_OK\n'
+section() { printf '@%s\n' "$1"; }
+row() { [ -n "$2" ] && printf '%s\t%s%s\n' "$1" "$2" "$3"; }
+field() {
+  [ -r "$2" ] || return
+  value=
+  IFS= read -r value < "$2"
+  row "$1" "$value" "$3"
+}
+section "Device integrity"
+row "Kernel" "$(uname -r)"
+row "Architecture" "$(uname -m)"
+row "SELinux" "$(getenforce)"
+row "Verified boot" "$(getprop ro.boot.verifiedbootstate)"
+row "Bootloader state" "$(getprop ro.boot.vbmeta.device_state)"
+row "Android patch" "$(getprop ro.build.version.security_patch)"
+row "Vendor patch" "$(getprop ro.vendor.build.security_patch)"
+row "Encryption" "$(getprop ro.crypto.state)"
+row "Magisk version" "$(magisk -v)"
+field "Kernel taint flags" /proc/sys/kernel/tainted
+field "Address randomization mode" /proc/sys/kernel/randomize_va_space
+for n in /sys/class/net/*; do
+  [ -d "$n" ] || continue
+  name=$(basename "$n")
+  [ "$name" != lo ] || continue
+  [ -e "$n/device" ] || [ -d "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
+  section "Network · $name"
+  row "Driver" "$(basename "$(readlink "$n/device/driver")")"
+  row "Bus" "$(basename "$(readlink "$n/device/subsystem")")"
+  field "Link state" "$n/operstate"
+  field "Carrier flag" "$n/carrier"
+  field "MTU" "$n/mtu" " bytes"
+  field "Runtime power" "$n/device/power/runtime_status"
+  for k in rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped; do
+    field "$k" "$n/statistics/$k"
+  done
+done
+for u in /sys/bus/usb/devices/*; do
+  [ -r "$u/idVendor" ] || continue
+  [ "$(cat "$u/bDeviceClass")" != 09 ] || continue
+  section "USB · $(basename "$u")"
+  row "Vendor : product" "$(cat "$u/idVendor"):$(cat "$u/idProduct")"
+  field "Bus speed" "$u/speed" " Mbps"
+  field "Requested maximum" "$u/bMaxPower"
+  field "Runtime power" "$u/power/runtime_status"
+  field "Power policy" "$u/power/control"
+  field "Autosuspend delay" "$u/power/autosuspend_delay_ms" " ms"
+  for i in "$u":*; do
+    [ -d "$i" ] || continue
+    driver=$(basename "$(readlink "$i/driver")")
+    [ -n "$driver" ] || driver="No driver shown"
+    row "$(basename "$i")" "$driver"
+    for net in "$i"/net/*; do
+      [ -d "$net" ] && row "Network interface" "$(basename "$net")"
+    done
+  done
+done
+section "Power"
+b=/sys/class/power_supply/battery
+field "Battery" "$b/capacity" "%"
+field "Charging state" "$b/status"
+field "Health" "$b/health"
+field "Cycles" "$b/cycle_count"
+field "Voltage" "$b/voltage_now" " µV"
+field "Current" "$b/current_now" " µA"
+field "Full capacity" "$b/charge_full" " µAh"
+field "Design capacity" "$b/charge_full_design" " µAh"
+field "USB supply" /sys/class/power_supply/usb/type
+field "USB current limit" /sys/class/power_supply/usb/current_max " µA"
+section "CPU and GPU"
+field "Online CPU cores" /sys/devices/system/cpu/online
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -d "$p" ] || continue
+  label=$(basename "$p")
+  field "$label governor" "$p/scaling_governor"
+  field "$label current" "$p/scaling_cur_freq" " kHz"
+  field "$label ceiling" "$p/scaling_max_freq" " kHz"
+done
+field "GPU" /sys/class/kgsl/kgsl-3d0/gpu_model
+field "GPU frequency" /sys/class/kgsl/kgsl-3d0/gpuclk " Hz"
+section "Memory"
+while read -r key val unit; do
+  case "$key" in
+    MemTotal:|MemAvailable:|SwapTotal:|SwapFree:|Cached:) row "$key" "$val" " $unit";;
+  esac
+done < /proc/meminfo
+field "Swappiness" /proc/sys/vm/swappiness
+field "ZRAM algorithm" /sys/block/zram0/comp_algorithm
+section "Thermal sensors"
+for z in /sys/class/thermal/thermal_zone*; do
+  [ -r "$z/type" ] || continue
+  IFS= read -r label < "$z/type"
+  field "$label" "$z/temp" " raw"
+done
+printf 'PRO_END\n'
+exit 0

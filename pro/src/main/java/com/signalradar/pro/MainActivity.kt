@@ -46,7 +46,7 @@ private val profiles = mapOf(
     "1826" to "Fitness machine", "1805" to "Current time"
 )
 
-@Composable private fun Panel(label:String, body:@Composable ColumnScope.()->Unit) {
+@Composable internal fun Panel(label:String, body:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxWidth().background(Color(0xff132436),RoundedCornerShape(20.dp)).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp)) {
         Text(label,color=mint,fontSize=12.sp,letterSpacing=1.3.sp)
@@ -164,12 +164,13 @@ class MainActivity: ComponentActivity() {
             verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Spacer(Modifier.height(6.dp))
             Text("SignalRadar  PRO",fontSize=27.sp)
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("Wi-Fi","Bluetooth","USB","Saved").forEachIndexed { i,s ->
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf("Wi-Fi","Bluetooth","USB","Root","Saved").forEachIndexed { i,s ->
                     FilterChip(selected=tab==i,onClick={tab=i},label={Text(s,fontSize=12.sp)})
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            val scroll=remember(tab) { ScrollState(0) }
+            Column(Modifier.weight(1f).verticalScroll(scroll),
                 verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(event.isNotBlank()) Panel("ALERT") {
                     Text(event)
@@ -225,6 +226,7 @@ class MainActivity: ComponentActivity() {
                             }
                         }
                     }
+                    3 -> RootDashboard()
                     else -> {
                         val saved=remember(revision) { prefs.all.filterValues { it==true }.keys.sorted() }
                         Panel("LOCAL INVENTORY  /  ${saved.size}") {
