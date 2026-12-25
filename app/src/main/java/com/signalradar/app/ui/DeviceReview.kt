@@ -72,6 +72,10 @@ private suspend fun services(ctx: Context, address: String): String {
     }
 }
 
+internal fun advertisedServices(d: Device): List<String> =
+    d.details.filter { it.first == "Services" }.flatMap { it.second.lines() }
+        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
 @Composable
 fun DeviceReview(d: Device, foreground: Boolean) {
     val ctx = LocalContext.current
@@ -82,6 +86,13 @@ fun DeviceReview(d: Device, foreground: Boolean) {
             val mode = d.details.firstOrNull { it.first == "Security" }?.second
             Text((mode ?: "Unknown") + " · " + securityNote(mode))
         } else {
+            val advertised = advertisedServices(d)
+            Text("Advertised BLE services · ${advertised.size}", color = Palette.green)
+            Text("Visible without pairing or connecting. This is not the full GATT database.")
+            if (advertised.isEmpty()) Text("No service IDs in this advertisement. The device may still provide services.")
+            else androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(advertised.joinToString("\n"))
+            }
             val connectable = d.details.firstOrNull { it.first == "Connectable" }?.second
             Text("Connectable · " + (connectable ?: "Unknown") + ". Service availability alone cannot confirm a vulnerability.")
             var loading by remember(d.key) { mutableStateOf(false) }
@@ -99,7 +110,7 @@ fun DeviceReview(d: Device, foreground: Boolean) {
             }
             Text("Paired accessories only. Connects briefly to list GATT services without reading or writing characteristic values.")
             OutlinedButton(enabled = foreground && (loading || connectable != "no"), onClick = { loading = !loading }) {
-                Text(if (loading) "Cancel" else "List GATT services")
+                Text(if (loading) "Cancel" else "Connect to paired device for GATT")
             }
             if (result.isNotBlank()) Text(result)
         }
