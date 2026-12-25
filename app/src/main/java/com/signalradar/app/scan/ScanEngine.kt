@@ -221,6 +221,11 @@ object ScanEngine {
         devices[key]?.let { devices[key] = it.copy(estBearingDeg = deg, bearingAt = System.currentTimeMillis()) }
     }
 
+    fun pairedName(address: String, name: String) = synchronized(lock) {
+        val key = "B:$address"
+        devices[key]?.let { devices[key] = it.copy(gattName = name) }
+    }
+
     fun setRtt(key: String, meters: Double) = synchronized(lock) {
         devices[key]?.let { devices[key] = it.copy(rttMeters = meters, rttAt = System.currentTimeMillis()) }
     }
@@ -286,7 +291,11 @@ object ScanEngine {
                 }
                 expired
             }
-            devices.values.toList()
+            devices.values.map { d -> resolveRadio(d, when (d.source) {
+                Source.BLE -> devices["C:${d.address}"]
+                Source.CLASSIC -> devices["B:${d.address}"]
+                else -> null
+            }) }
         }
         _devices.value = snap.sortedWith(compareByDescending<Device> { it.smoothRssi ?: -999f }.thenBy { it.geoDistanceM ?: 1e9 })
     }
@@ -390,7 +399,7 @@ object ScanEngine {
         val name = rec?.deviceName?.takeIf { it.isNotBlank() } ?: safeName(dev)
 
         val randomized = if (Build.VERSION.SDK_INT >= 35) {
-            dev.addressType == BluetoothDevice.ADDRESS_TYPE_RANDOM
+            dev.addressType != BluetoothDevice.ADDRESS_TYPE_PUBLIC
         } else {
             Vendors.ouiVendor(addr) == null
         }
@@ -481,6 +490,8 @@ object ScanEngine {
             if (old != null && old.lastSeen > now) return
             val d = Device(
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
+                gattName = old?.gattName,
+                recentServices = (serviceNames.toList() + old?.recentServices.orEmpty()).distinct().take(32),
                 category = category ?: old?.category ?: "BLE device",
                 rssi = null, smoothRssi = null,
                 measuredPower = blePower(beacon1m, tx, category ?: old?.category),

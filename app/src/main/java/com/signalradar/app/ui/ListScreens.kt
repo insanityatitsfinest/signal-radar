@@ -44,7 +44,7 @@ fun DevicesScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     val q = query.trim().lowercase()
     val list = devices.filter { d ->
         (filter == null || d.source.name == filter) &&
-            (q.isEmpty() || listOfNotNull(d.name, d.vendor, d.address, d.category).any { it.lowercase().contains(q) })
+            (q.isEmpty() || (listOfNotNull(d.name, d.vendor, d.address, d.category) + d.recentServices).any { it.lowercase().contains(q) })
     }.let { l ->
         when (sort) {
             1 -> l.sortedBy { it.displayName.lowercase() }

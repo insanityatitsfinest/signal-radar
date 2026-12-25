@@ -56,6 +56,8 @@ data class Device(
     val defaultPower: Int = 0,
     val bearingAt: Long = 0,
     val signalAt: Long = lastSeen,
+    val recentServices: List<String> = emptyList(),
+    val gattName: String? = null,
 ) {
     fun audibleAt(now: Long): Boolean =
         smoothRssi != null && now - signalAt in 0L..15_000L
