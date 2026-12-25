@@ -30,7 +30,8 @@ data class Report(val visit: Visit, val baseline: Visit?, val rows: List<Change>
 
     fun pdf(out: OutputStream) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        PdfDocument().use { doc ->
+        val doc = PdfDocument()
+        try {
             rows.chunked(16).forEachIndexed { index, group ->
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
                 val c = page.canvas
@@ -57,6 +58,6 @@ data class Report(val visit: Visit, val baseline: Visit?, val rows: List<Change>
                 doc.finishPage(page)
             }
             doc.writeTo(out)
-        }
+        } finally { doc.close() }
     }
 }
