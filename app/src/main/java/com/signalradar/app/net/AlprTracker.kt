@@ -108,7 +108,7 @@ object AlprTracker {
                 status.value = if (round == 0) "Asking $host…" else "Retrying $host…"
                 try {
                     val list = withContext(Dispatchers.IO) { fromOverpass(ep, loc, radiusM) }
-                    finish(ctx, list, host, km)
+                    finish(ctx, list, host, km, loc, radiusM)
                     return
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
@@ -134,10 +134,10 @@ object AlprTracker {
             errors.distinct().joinToString("\n")
     }
 
-    private suspend fun finish(ctx: Context, list: List<Cam>, from: String, km: String) {
+    private suspend fun finish(ctx: Context, list: List<Cam>, from: String, km: String, center: Location, radius: Int) {
         cams.value = list.sortedBy { distanceTo(it) }
         source.value = from
-        withContext(Dispatchers.IO) { save(ctx, list, location.value, Prefs.radius(ctx)) }
+        withContext(Dispatchers.IO) { save(ctx, list, center, radius) }
         status.value = if (list.isEmpty()) "No mapped ALPR cameras within $km (source: $from)."
         else "${list.size} mapped ALPR cameras within $km (source: $from)."
         publish()
@@ -154,7 +154,6 @@ object AlprTracker {
         json.optString("remark").takeIf { it.contains("error", true) }?.let { throw IOException(it.take(80)) }
         val els = json.optJSONArray("elements") ?: JSONArray()
         val out = ArrayList<Cam>()
-            var oldest = System.currentTimeMillis()
         for (i in 0 until els.length()) {
             val e = els.getJSONObject(i)
             val c = e.optJSONObject("center")
@@ -203,6 +202,7 @@ object AlprTracker {
             val arr = j.getJSONArray("cams")
             val res = FloatArray(1)
             val out = ArrayList<Cam>()
+            var oldest = System.currentTimeMillis()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val stamp = o.optLong("savedAt", 0L)
