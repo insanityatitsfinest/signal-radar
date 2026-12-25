@@ -84,6 +84,16 @@ object Prefs {
         }.toMap()
     fun setCalibrations(ctx: Context, m: Map<String, Int>) =
         set(ctx, stringSetPreferencesKey("dist_calibration"), m.map { (k, v) -> "$k|$v" }.toSet())
+    /** What devices said about themselves, by address. Stays on this phone. */
+    fun learned(): Map<String, com.signalradar.app.scan.Learned> =
+        get(stringSetPreferencesKey("learned_devices"), emptySet()).mapNotNull { com.signalradar.app.scan.Learned.decode(it) }.toMap()
+    fun setLearned(ctx: Context, m: Map<String, com.signalradar.app.scan.Learned>) =
+        set(ctx, stringSetPreferencesKey("learned_devices"), m.map { (k, v) -> v.encode(k) }.toSet())
+    /** The user's own names for Bluetooth codes nobody has published. Stays on this phone. */
+    fun gattNotes(): Map<String, String> =
+        get(stringSetPreferencesKey("gatt_notes"), emptySet()).associate { it.substringBefore('\t') to it.substringAfter('\t') }
+    fun setGattNotes(ctx: Context, m: Map<String, String>) =
+        set(ctx, stringSetPreferencesKey("gatt_notes"), m.map { (k, v) -> "$k\t$v" }.toSet())
     fun pineHost(ctx: Context) = get(stringPreferencesKey("pine_host"), "")
     fun setPineHost(ctx: Context, host: String) = set(ctx, stringPreferencesKey("pine_host"), host)
     fun pineUser(ctx: Context) = get(stringPreferencesKey("pine_user"), "")

@@ -101,6 +101,7 @@ object ScanEngine {
     val indoors = MutableStateFlow(true)
     /** User's own 1 m calibrations, device key -> RSSI at 1 m. */
     private val calibration = HashMap<String, Int>()
+    private val learned = LinkedHashMap<String, Learned>()
 
     @Volatile private var running = false
     private var jobs = ArrayList<Job>()
@@ -114,7 +115,7 @@ object ScanEngine {
         trusted.value = Prefs.trusted(app)
         cooldown.value = Prefs.cooldown(app)
         Prefs.indoors(app).let { Rssi.indoors = it; indoors.value = it }
-        synchronized(lock) { calibration.putAll(Prefs.calibrations(app)) }
+        synchronized(lock) { calibration.putAll(Prefs.calibrations(app)); learned.putAll(Prefs.learned()) }
         scope.launch(Dispatchers.IO) { Vendors.load(app) }
     }
 
@@ -221,9 +222,16 @@ object ScanEngine {
         devices[key]?.let { devices[key] = it.copy(estBearingDeg = deg, bearingAt = System.currentTimeMillis()) }
     }
 
-    fun pairedName(address: String, name: String) = synchronized(lock) {
-        val key = "B:$address"
-        devices[key]?.let { devices[key] = it.copy(gattName = name) }
+    /** Remembers, on this phone only, what a device said about itself, so the list can use it from now on. */
+    fun learn(address: String, found: Learned) {
+        if (found.isEmpty) return
+        val all = synchronized(lock) {
+            learned[address] = found.over(learned.remove(address)) // newest last
+            while (learned.size > 200) learned.remove(learned.keys.first())
+            LinkedHashMap(learned)
+        }
+        Prefs.setLearned(app, all)
+        publish()
     }
 
     fun setRtt(key: String, meters: Double) = synchronized(lock) {
@@ -291,7 +299,7 @@ object ScanEngine {
                 }
                 expired
             }
-            devices.values.map { d -> resolveRadio(d, when (d.source) {
+            devices.values.map { d -> resolveRadio(d.copy(learned = learned[d.address]), when (d.source) {
                 Source.BLE -> devices["C:${d.address}"]
                 Source.CLASSIC -> devices["B:${d.address}"]
                 else -> null
@@ -490,7 +498,6 @@ object ScanEngine {
             if (old != null && old.lastSeen > now) return
             val d = Device(
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
-                gattName = old?.gattName,
                 recentServices = (serviceNames.toList() + old?.recentServices.orEmpty()).distinct().take(32),
                 category = category ?: old?.category ?: "BLE device",
                 rssi = null, smoothRssi = null,
@@ -567,57 +574,11 @@ object ScanEngine {
             val type = raw[i + 1].toInt() and 0xFF
             if (type == 0x19 && len >= 3) {
                 val v = (raw[i + 2].toInt() and 0xFF) or ((raw[i + 3].toInt() and 0xFF) shl 8)
-                return v to appearanceLabel(v)
+                return v to GattText.appearance(v)
             }
             i += len + 1
         }
         return null
-    }
-
-    private fun appearanceLabel(v: Int): String = when (v shr 6) {
-        0 -> "Unknown"
-        1 -> "Phone"
-        2 -> "Computer"
-        3 -> "Watch"
-        4 -> "Clock"
-        5 -> "Display / TV"
-        6 -> "Remote control"
-        7 -> "Eyeglasses"
-        8 -> "Tag"
-        9 -> "Keyring"
-        10 -> "Media player"
-        11 -> "Barcode scanner"
-        12 -> "Thermometer"
-        13 -> "Heart rate sensor"
-        14 -> "Blood pressure monitor"
-        15 -> "Keyboard / mouse / controller"
-        16 -> "Glucose meter"
-        17 -> "Running sensor"
-        18 -> "Cycling sensor"
-        19 -> "Control device"
-        20 -> "Network device"
-        21 -> "Sensor"
-        22, 31 -> "Light"
-        23 -> "Fan"
-        24, 25, 27 -> "HVAC"
-        26 -> "Humidifier"
-        28 -> "Access control / lock"
-        29 -> "Motorized device"
-        30 -> "Power device"
-        32 -> "Window covering"
-        33 -> "Audio sink / speaker"
-        34 -> "Audio source"
-        35 -> "Vehicle"
-        36 -> "Appliance"
-        37 -> "Earbuds / headphones"
-        38 -> "Aircraft / drone"
-        39 -> "AV equipment"
-        40 -> "Display equipment"
-        41 -> "Hearing aid"
-        42 -> "Gaming"
-        43 -> "Signage"
-        49 -> "Pulse oximeter"
-        else -> "Category ${v shr 6}"
     }
 
     private fun categoryFromServices(u: Set<Int>, name: String?): String? {

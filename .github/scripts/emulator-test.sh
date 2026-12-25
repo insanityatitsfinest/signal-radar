@@ -9,6 +9,19 @@ TESTS=$?
 echo "connectedDebugAndroidTest exit: $TESTS" | tee out/summary.txt
 grep -E "Tests on|tests completed|FAILED|Finished|BUILD" out/connected-tests.log | tail -15
 cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
+# Which test failed and why, readable straight from the log.
+[ $TESTS -ne 0 ] && grep -vE "^(>|:|Download)" out/connected-tests.log | grep -E "error:|^e: |FAILED|Exception|Error|expected|Expected|at com.signalradar" | head -40
+
+picture() { # small JPEG copy of $1 in the log under the name $2, so it can be checked without the artifact
+  python3 -c "
+from PIL import Image; import base64, io
+im = Image.open('$1').convert('RGB'); im.thumbnail((540, 1200))
+b = io.BytesIO(); im.save(b, 'JPEG', quality=70); print('SHOT-BEGIN $2'); print(base64.b64encode(b.getvalue()).decode()); print('SHOT-END $2')
+" 2>/dev/null || echo "no picture for $2"
+}
+find app/build/outputs/connected_android_test_additional_output -name '*.png' 2>/dev/null | sort | while read -r f; do
+  cp "$f" out/; picture "$f" "test-$(basename "$f" .png)"
+done
 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT NEARBY_WIFI_DEVICES; do
@@ -49,19 +62,19 @@ shot() {
   if grep -q "isn't responding" out/ui.xml; then XY=$(tap Wait); [ -n "$XY" ] && adb shell input tap $XY && sleep 5; fi
   adb exec-out screencap -p > "out/$1.png"
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "out/$1.xml" >/dev/null
-  # Small JPEG copy in the log, so the result can be checked without downloading the artifact.
-  python3 -c "
-from PIL import Image; import base64, io
-im = Image.open('out/$1.png').convert('RGB'); im.thumbnail((540, 1200))
-b = io.BytesIO(); im.save(b, 'JPEG', quality=70); print('SHOT-BEGIN $1'); print(base64.b64encode(b.getvalue()).decode()); print('SHOT-END $1')
-" 2>/dev/null || echo "no picture for $1"
+  picture "out/$1.png" "$1"
 }
 
 shot radar
-XY=$(tap Devices); [ -n "$XY" ] && adb shell input tap $XY && sleep 5
+# The radar never stops moving, so its buttons can't be looked up by name. Tap the Devices tab by position.
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+adb shell input tap $((${SIZE%x*} * 3 / 10)) $((${SIZE#*x} * 95 / 100)); sleep 5
+XY=$(tap Name); [ -n "$XY" ] && adb shell input tap $XY && sleep 2
 shot devices
 XY=$(tap AndroidWifi); [ -n "$XY" ] && adb shell input tap $XY && sleep 4
 shot detail
+adb shell input keyevent KEYCODE_BACK; sleep 3
+shot back
 
 adb logcat -d > out/logcat.txt
 if grep -q "FATAL EXCEPTION" out/logcat.txt; then echo "app crashed" | tee -a out/summary.txt; CRASH=1; else echo "no crash" | tee -a out/summary.txt; CRASH=0; fi

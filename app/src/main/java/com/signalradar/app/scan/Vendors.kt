@@ -28,6 +28,10 @@ object Vendors {
         oui = readTable(ctx, "oui.txt", oui)
         companies = readTable(ctx, "companies.txt", companies)
         uuids = readTable(ctx, "uuids.txt", uuids)
+        try {
+            ctx.assets.open("gatt_names.txt").bufferedReader().useLines { GattCatalog.load(it) }
+        } catch (_: java.io.IOException) {
+        }
         loaded = true
     }
 

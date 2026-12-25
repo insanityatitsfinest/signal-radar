@@ -67,7 +67,6 @@ import com.signalradar.app.scan.Heading
 import com.signalradar.app.scan.Rssi
 import com.signalradar.app.scan.ScanEngine
 import com.signalradar.app.scan.Source
-import com.signalradar.app.scan.shortVendor
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
@@ -153,11 +152,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
     var showPineapple by rememberSaveable { mutableStateOf(true) }
     var showCruisers by rememberSaveable { mutableStateOf(true) }
     var threatsOnly by rememberSaveable { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val profile by ScanEngine.profile.collectAsState()
     val trust by ScanEngine.trusted.collectAsState()
     var segment by rememberSaveable(profile) { mutableStateOf<String?>(null) }
-    var view by remember { mutableStateOf(Viewport()) }
+    var view by rememberSaveable(stateSaver = ViewportSaver) { mutableStateOf(Viewport()) }
     val geometry = remember { RadarLayout() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -279,7 +278,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         }
         Canvas(
             Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).clipToBounds().testTag("radar")
-                .onSizeChanged { pixels = it; view = Viewport() }
+                .onSizeChanged {
+                    // The first size after coming back isn't a resize, so the saved zoom stays.
+                    if (pixels != IntSize.Zero && pixels != it) view = Viewport()
+                    pixels = it
+                }
                 .pointerInput(Unit) { navigateRadar({ view }, { view = it }) }
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -407,7 +410,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(sel.displayName, fontWeight = FontWeight.Bold)
-                        Text(listOfNotNull(sel.vendor?.let { shortVendor(it) }, sel.category).joinToString(" · "), fontSize = 12.sp, color = Palette.muted)
+                        Text(sel.summary, fontSize = 12.sp, color = Palette.muted)
                         Text(
                             listOfNotNull(
                                 when {

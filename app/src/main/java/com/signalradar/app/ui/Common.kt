@@ -36,7 +36,6 @@ import com.signalradar.app.scan.Flag
 import com.signalradar.app.scan.Rssi
 import com.signalradar.app.scan.Source
 import com.signalradar.app.scan.ageText
-import com.signalradar.app.scan.shortVendor
 
 object Palette {
     val bg = Color(0xFF050B08)
@@ -147,7 +146,7 @@ fun DeviceRow(d: Device, now: Long, onClick: () -> Unit) {
                 Spacer(Modifier.padding(top = 4.dp))
                 Text(d.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(d.vendor?.let { shortVendor(it) }, d.category).distinct().joinToString(" · "),
+                    d.summary,
                     fontSize = 12.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(d.address, fontSize = 11.sp, color = Palette.muted.copy(alpha = 0.7f), fontFamily = FontFamily.Monospace, maxLines = 1)

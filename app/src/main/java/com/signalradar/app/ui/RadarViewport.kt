@@ -34,6 +34,11 @@ internal data class Viewport(val zoom: Float = 1f, val pan: Offset = Offset.Zero
     fun project(point: Offset, middle: Offset) = middle + pan + (point - middle) * zoom
 }
 
+internal val ViewportSaver = androidx.compose.runtime.saveable.listSaver<Viewport, Float>(
+    save = { listOf(it.zoom, it.pan.x, it.pan.y) },
+    restore = { Viewport(it[0], Offset(it[1], it[2])) },
+)
+
 // Leave ordinary one-finger page scrolling alone until the user zooms in.
 internal suspend fun PointerInputScope.navigateRadar(current: () -> Viewport, update: (Viewport) -> Unit) {
     awaitEachGesture {

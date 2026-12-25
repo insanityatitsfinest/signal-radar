@@ -16,6 +16,10 @@ Every push builds a new numbered release; new versions install over 1.74 and new
   Hollow dots indicate unknown direction. Tap a count to filter live Bluetooth and Wi-Fi devices.
 - **Devices** – everything seen, with manufacturer (IEEE MAC registry, Bluetooth SIG company IDs, Wi-Fi WPS
   manufacturer/model), category, RSSI, estimated distance, raw advertising data.
+- **Bluetooth details in plain words** – for a paired device, *Connect and read device info* lists its services and items by
+  name, says what each one is for and shows the actual values. Values nobody has published how to read get clearly marked guesses,
+  and you can give unknown codes your own names. It only reads. The maker, model and type a device reports are kept on the phone
+  and used to name it in the list. Serial numbers stay covered until you tap *Show*.
 - **Find** – big live RSSI, warmer/colder, Geiger-style beeper, direction sweep, Wi-Fi RTT ranging.
 - **Threats**
   - Flock: MAC prefix `B4:1E:52` (Flock Safety), BLE manufacturer `0x09C8` (XUNTONG battery pack), Raven
@@ -47,6 +51,12 @@ Existing trusted IDs move to Home. Settings use DataStore. Scans, comparisons an
 
 - From device details, tap Explain on device. Gemini Nano runs only where ML Kit reports it available. A model download requires a separate tap. Only fixed categories, signal bands and rule labels go into the prompt. The evidence summary works without a model.
 - In Tools, enable UWB on two compatible Android 14+ devices supporting provisioned unicast. Choose Host on one and Join on the other. Type the host code on the joining phone and the joining address on the host. Keep both screens open, start Join first, then Host. Do not share pairing details publicly. Stop or leave the screen to end the session. This cannot range arbitrary Wi-Fi or Bluetooth devices.
+
+## Where the Bluetooth names come from
+
+`scripts/gen_gatt_names.py` builds `gatt_names.txt` from the Bluetooth SIG's public assigned numbers and Nordic Semiconductor's
+[bluetooth-numbers-database](https://github.com/NordicSemiconductor/bluetooth-numbers-database). Names for Puffco's own codes come from
+people who studied the device, listed in `GattMakers.kt`. They aren't confirmed by the maker, and the app says so.
 
 ## Limits (phone hardware)
 - Phones can't put Wi-Fi in monitor mode, so they can't see Wi-Fi *clients* or probe requests — only access points
