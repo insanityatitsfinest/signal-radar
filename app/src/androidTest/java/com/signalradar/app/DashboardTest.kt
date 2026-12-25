@@ -51,6 +51,11 @@ class DashboardTest {
         rule.onNodeWithText("Reset").performScrollTo().performClick()
         rule.onNodeWithTag("zoom").assertTextEquals("1.0×")
         rule.onNodeWithTag("radar").performTouchInput { click(center + Offset(width * 0.038f, 0f)) }
+        // detectTapGestures delays a single tap until the double-tap window expires.
+        rule.mainClock.advanceTimeBy(600L)
+        rule.waitUntil(timeoutMillis = 4000L) {
+            rule.onAllNodesWithText("Devices (180)").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("Devices (180)").assertExists()
         rule.onNode(hasSetTextAction()).performTextInput("addr179")
         rule.onNodeWithText("Demo 179").performClick()

@@ -27,6 +27,7 @@ internal data class Viewport(val zoom: Float = 1f, val pan: Offset = Offset.Zero
         val p = shift + (pan - shift) * (z / zoom) + delta
         val x = middle.x * (z - 1f)
         val y = middle.y * (z - 1f)
+        if (z == 1f) return Viewport()
         return Viewport(z, Offset(p.x.coerceIn(-x, x), p.y.coerceIn(-y, y)))
     }
 
@@ -97,8 +98,9 @@ internal fun hits(markers: List<Marker>, tap: Offset, radius: Float): List<Devic
     markers.filter { (it.anchor.pos - tap).getDistance() <= radius }
         .sortedBy { (it.anchor.pos - tap).getDistance() }.flatMap { it.members }
 
-internal fun placeLabels(points: List<Marker>, paint: Paint, middle: Offset, pad: Float, selected: String?) {
+internal fun placeLabels(points: List<Marker>, paint: Paint, middle: Offset, pad: Float, selected: String?, reserved: List<Rect>) {
     val occupied = points.map { Rect(it.anchor.pos, pad) }.toMutableList()
+    occupied.addAll(reserved)
     var count = 0
     val order = points.filter { it.members.size == 1 }
         .sortedByDescending { if (it.anchor.d.key == selected) 1f else it.anchor.d.smoothRssi ?: -150f }

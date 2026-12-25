@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -225,9 +226,22 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         Paint().apply { isAntiAlias = true; textSize = 34f; color = Palette.red.toArgb(); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
     }
 
-    val points = remember(frame, view, middle, density, selected) {
+    val rings = remember(range) { RINGS[range] ?: listOf(range / 4, range / 2, range * 3 / 4, range) }
+    val ringLabels = remember(rings, view, middle, range) {
+        val center = middle + view.pan
+        val radius = (minOf(middle.x, middle.y) - 24f) * view.zoom
+        rings.map { meters ->
+            val distance = radius * radiusFrac(meters, range)
+            val x = center.x - 0.7071f * distance
+            val y = center.y - 0.7071f * distance
+            val label = Rssi.formatRound(meters)
+            val width = ringPaint.measureText(label)
+            label to Rect(x - width / 2f - 4f, y - 17f, x + width / 2f + 4f, y + 17f)
+        }
+    }
+    val points = remember(frame, view, middle, density, selected, ringLabels) {
         markers(frame, view, middle, density * 27f).also {
-            placeLabels(it, labelPaint, middle, density * 13f, selected)
+            placeLabels(it, labelPaint, middle, density * 13f, selected, ringLabels.map { label -> label.second })
         }
     }
     val pointState = rememberUpdatedState(points)
@@ -290,12 +304,14 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 radius, center,
             )
             // rings + labels
-            for (ringM in RINGS[range] ?: listOf(range / 4, range / 2, range * 3 / 4, range)) {
+            for (ringM in rings) {
                 val f = radiusFrac(ringM, range)
                 drawCircle(Palette.green.copy(alpha = 0.25f), radius * f, center, style = Stroke(1.5f))
-                drawContext.canvas.nativeCanvas.drawText(
-                    Rssi.formatRound(ringM), cx + 6f, cy - radius * f + 26f, ringPaint
-                )
+            }
+            for ((label, box) in ringLabels) {
+                if (points.any { box.inflate(13.dp.toPx()).contains(it.anchor.pos) }) continue
+                drawRect(Palette.bg.copy(alpha = 0.85f), topLeft = box.topLeft, size = box.size)
+                drawContext.canvas.nativeCanvas.drawText(label, box.left + 4f, box.bottom - 8f, ringPaint)
             }
             drawLine(Palette.green.copy(alpha = 0.15f), Offset(cx - radius, cy), Offset(cx + radius, cy), 1f)
             drawLine(Palette.green.copy(alpha = 0.15f), Offset(cx, cy - radius), Offset(cx, cy + radius), 1f)
@@ -322,6 +338,8 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 "N", cx + (radius + 2f) * sin(nRad).toFloat(), cy - (radius + 2f) * cos(nRad).toFloat() + 12f, northPaint
             )
 
+            drawCircle(Palette.green, 7f, center)
+            drawCircle(Palette.green.copy(alpha = 0.4f), 14f, center, style = Stroke(2f))
             for (point in points) {
                 val b = point.anchor
                 val d = b.d
@@ -354,9 +372,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                     }
                 }
             }
-            // you
-            drawCircle(Palette.green, 7f, center)
-            drawCircle(Palette.green.copy(alpha = 0.4f), 14f, center, style = Stroke(2f))
+
         }
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
