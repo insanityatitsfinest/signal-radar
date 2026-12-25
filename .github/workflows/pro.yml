@@ -59,17 +59,24 @@ jobs:
           fi
 
       - name: Android 15 launch and navigation smoke test
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: |
           set -eo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo chmod 666 /dev/kvm
           sdkmanager "platform-tools" "emulator" "system-images;android-35;default;x86_64" > /tmp/sdk.log
           echo no | avdmanager create avd -n pro -k "system-images;android-35;default;x86_64" --force
-          emulator @pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
-          trap 'adb logcat -b crash -d | tail -80; tail -20 /tmp/emu.log; adb emu kill || true' EXIT
-          timeout 180 adb wait-for-device
-          for n in {1..100}; do
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 2048 -no-metrics > /tmp/emu.log 2>&1 &
+          PID=$!
+          trap 'tail -60 /tmp/emu.log; timeout 5 adb logcat -b crash -d | tail -80 || true; timeout 5 adb emu kill || true' EXIT
+          for n in {1..90}; do
+            kill -0 "$PID" || exit 1
+            if adb devices | grep -q "emulator-.*device$"; then break; fi
+            sleep 2
+          done
+          timeout 5 adb wait-for-device
+          for n in {1..90}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
