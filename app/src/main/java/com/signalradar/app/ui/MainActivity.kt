@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,13 +173,20 @@ private fun PermissionScreen(onRequest: () -> Unit, onSkip: () -> Unit) {
 private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools"), HISTORY("History") }
 
 @Composable
-private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
+internal fun AppRoot(
+    fullAccess: Boolean,
+    radios: kotlinx.coroutines.flow.StateFlow<List<com.signalradar.app.scan.Device>> = ScanEngine.devicesFlow,
+    request: () -> Unit,
+) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lensOpen by rememberSaveable { mutableStateOf(false) }
+    // Opening a device replaces the whole screen, and so does changing tabs. This keeps each tab's
+    // filter, search text, sort order and scroll position until you come back to it.
+    val screens = rememberSaveableStateHolder()
     val journal: com.signalradar.app.data.JournalModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val source by ScanEngine.devicesFlow.collectAsState()
+    val source by radios.collectAsState()
     val profile by journal.profile.collectAsState()
     val names by journal.names.collectAsState()
     val devices = remember(source, profile, names) {
@@ -260,13 +268,14 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
                     })
                 }
                 Box(Modifier.weight(1f)) {
-                    when (Tab.entries[tab]) {
+                    val current = Tab.entries[tab]
+                    screens.SaveableStateProvider(current.name) { when (current) {
                         Tab.HISTORY -> HistoryScreen(journal, devices)
                         Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal })
                         Tab.DEVICES -> DevicesScreen(devices, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
                         Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true })
-                    }
+                    } }
                 }
             }
         }

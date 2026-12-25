@@ -57,13 +57,20 @@ data class Device(
     val bearingAt: Long = 0,
     val signalAt: Long = lastSeen,
     val recentServices: List<String> = emptyList(),
-    val gattName: String? = null,
+    /** What it said about itself the last time it was read over a connection. */
+    val learned: Learned? = null,
+    val model: String? = null,
 ) {
     fun audibleAt(now: Long): Boolean =
         smoothRssi != null && now - signalAt in 0L..15_000L
 
     fun bearingAtTime(now: Long): Float? =
         estBearingDeg?.takeIf { now - bearingAt in 0L..120_000L && now - signalAt in 0L..30_000L }
+
+    /** Maker, model and kind of device, for the line under the name. */
+    val summary: String
+        get() = listOfNotNull(vendor?.let { shortVendor(it) }, model?.takeUnless { displayName.contains(it, true) }, category)
+            .distinct().joinToString(" · ")
 
     val displayName: String
         get() = name?.takeIf { it.isNotBlank() }

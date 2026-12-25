@@ -2,7 +2,6 @@ package com.signalradar.app
 
 import com.signalradar.app.scan.*
 import com.signalradar.app.ui.advertisedServices
-import com.signalradar.app.ui.characteristicSummary
 import org.junit.Test
 import org.junit.Assert.*
 
@@ -18,8 +17,12 @@ class AdvertisementTest {
     }
 
     @Test fun characteristicListKeepsDuplicateInstances() {
-        val text = characteristicSummary("Battery", "180F", listOf("2A19", "2A19"))
-        assertEquals(2, text.lines().count { it.endsWith("2A19") })
-        assertTrue(characteristicSummary("Unknown", "1234", emptyList()).endsWith("0"))
+        val r = GattReport.of(listOf("0000180f-0000-1000-8000-00805f9b34fb" to listOf(level to 0x02, level to 0x12)))
+        assertEquals(2, r.itemCount)
+        val read = r.with(1, byteArrayOf(80), null)
+        assertNull(read.items[0].value)
+        assertEquals("80%", read.items[1].value)
+        assertEquals("read, live updates", read.items[1].uses)
     }
+    private val level = "00002a19-0000-1000-8000-00805f9b34fb"
 }
