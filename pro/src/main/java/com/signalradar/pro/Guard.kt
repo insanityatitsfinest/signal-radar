@@ -37,7 +37,7 @@ internal fun changes(before:Map<String,String>,after:Map<String,String>) =
         }
     }
 
-private suspend fun Context.grants()=withContext(Dispatchers.IO) {
+internal suspend fun Context.grants()=withContext(Dispatchers.IO) {
     val pm=packageManager
     visibleApps().associate { app->
         val info=runCatching{pm.getPackageInfo(app.pkg,PackageManager.GET_PERMISSIONS)}.getOrNull()
@@ -79,6 +79,11 @@ private suspend fun Context.grants()=withContext(Dispatchers.IO) {
             delta.take(40).forEach { Text(it) }
         }
         if(saved) TextButton(onClick={baseline.edit().clear().apply();delta=emptyList();saved=false}) {Text("Forget comparison list")}
+        if(saved) {
+            var auto by remember {mutableStateOf(m.prefs.getBoolean("autoAudit",false))}
+            Toggle("Compare during scheduled reports",auto){auto=it;m.prefs.edit().putBoolean("autoAudit",it).apply()}
+            Text("Enable hourly reports in Automation. Reports record only the number of differences.")
+        }
         Shortcut("Camera and microphone history",Settings.ACTION_PRIVACY_SETTINGS)
         Shortcut("Find my device settings",Settings.ACTION_SECURITY_SETTINGS)
         Shortcut("App battery usage","android.intent.action.POWER_USAGE_SUMMARY")

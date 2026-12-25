@@ -63,7 +63,7 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
     var opened by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<String?>(null) }
     Panel("ROOT  /  LOCAL DIAGNOSTICS") {
-        Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved file hashes and module baselines persist after leaving this tab.")
+        Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved capacity, file hash and module baselines persist after leaving this tab.")
         Text(message,color=MaterialTheme.colorScheme.primary)
         if(job==null) {
             Button(onClick={
@@ -102,6 +102,22 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
         val full=battery["Full capacity"]?.substringBefore(' ')?.toDoubleOrNull()
         val design=battery["Design capacity"]?.substringBefore(' ')?.toDoubleOrNull()
         if(full!=null && design!=null && design>0 && full>0) Text("Reported full vs design capacity · ${(full*100/design).toInt()}%")
+        if(full!=null && design!=null && design>0 && full>0) {
+            val capacity=context.getSharedPreferences("capacity",0)
+            var history by remember { mutableStateOf(capacity.getString("daily","").orEmpty()) }
+            val rows=history.lines().filter { it.isNotEmpty() }
+            val values=rows.mapNotNull{it.substringAfter(",").toFloatOrNull()}
+            val day=System.currentTimeMillis()/86400000
+            TextButton(onClick={
+                history=(rows.filterNot{it.startsWith("$day,")}+"$day,${full*100/design}").takeLast(365).joinToString("\n")
+                capacity.edit().putString("daily",history).apply()
+            }) {Text("Save daily capacity estimate")}
+            if(values.size>1) {
+                Trace(values)
+                Text("Estimated capacity change · %.1f percentage points over %d days. Firmware estimates vary.".format(values.last()-values.first(),rows.last().substringBefore(',').toLong()-rows.first().substringBefore(',').toLong()))
+            }
+            if(rows.isNotEmpty()) TextButton(onClick={capacity.edit().clear().apply();history=""}) { Text("Clear capacity history") }
+        }
         val modules=groups.find{it.title=="Magisk modules"}?.rows.orEmpty().sortedBy{it.first}.joinToString("\n")
         val pref=context.getSharedPreferences("module_watch",0)
         var saved by remember { mutableStateOf(pref.getString("list",null)) }

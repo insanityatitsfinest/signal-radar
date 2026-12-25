@@ -69,11 +69,30 @@ internal fun Context.logEntry(line:String) {
     }
 }
 internal class HealthJob:android.app.job.JobService() {
+    private var worker:Job?=null
     override fun onStartJob(params:android.app.job.JobParameters):Boolean {
-        runCatching { val p=pulse();logEntry("Scheduled | "+p.summary());savePoint(p,null) }
+        worker=CoroutineScope(Dispatchers.Main).launch {
+            val outcome=runCatching {
+                withContext(Dispatchers.IO) {
+                    val p=pulse()
+                    val options=getSharedPreferences("events",0)
+                    val trust=getSharedPreferences("permissions",0).all
+                    val audit=if(options.getBoolean("autoAudit",false) && trust.isNotEmpty()) {
+                        val changed=changes(trust.mapValues{it.value.toString()},grants())
+                        " · "+changed.size+" app differences"
+                    } else ""
+                    logEntry("Scheduled | "+p.summary()+audit)
+                    savePoint(p,null)
+                }
+            }
+            if(isActive) jobFinished(params,outcome.isFailure)
+        }
+        return true
+    }
+    override fun onStopJob(params:android.app.job.JobParameters):Boolean {
+        worker?.cancel()
         return false
     }
-    override fun onStopJob(params:android.app.job.JobParameters)=false
 }
 internal class Monitor(val ctx:Context) {
     val prefs=ctx.getSharedPreferences("events",0)
@@ -246,7 +265,7 @@ internal class Monitor(val ctx:Context) {
                 Text("Timing depends on Android power management. Reports never request root.")
             }
         }
-        11 -> Advisor(p)
+        11 -> { Advisor(p,open) }
         12 -> Reports(m)
     }
 }
@@ -288,8 +307,9 @@ internal fun advice(p:Pulse)=buildList {
     if(isEmpty()) add("No flags in this snapshot. Compare with an entry captured during the issue.")
 }.joinToString("\n\n")
 
-@Composable private fun Advisor(p:Pulse) {
+@Composable private fun Advisor(p:Pulse,open:(Int)->Unit) {
     Panel("OFFLINE CHECKS  /  RULES") { Text(advice(p)) }
+    Navigator(open)
     var endpoint by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
