@@ -283,12 +283,19 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { tap ->
-                            val mid = Offset(size.width / 2f, size.height / 2f)
-                            view = if (view.zoom >= 8f) Viewport() else view.move(tap, Offset.Zero, 2f, mid)
+                            val targets = hits(pointState.value, tap, 22.dp.toPx())
+                            if (targets.size == 1) onOpen(targets.first().key)
+                            else if (targets.size > 1) picker = targets
+                            else {
+                                val mid = Offset(size.width / 2f, size.height / 2f)
+                                view = if (view.zoom >= 8f) Viewport() else view.move(tap, Offset.Zero, 2f, mid)
+                            }
                         },
                         onTap = { tap ->
                             val choices = hits(pointState.value, tap, 22.dp.toPx())
-                            selected = choices.singleOrNull()?.key
+                            val key = choices.singleOrNull()?.key
+                            if (key != null && selected == key) onOpen(key)
+                            else selected = key
                             if (choices.size > 1) picker = choices
                         }
                     )
@@ -392,7 +399,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         // selected device card
         val sel = shown.firstOrNull { it.key == selected }
         if (sel != null) {
-            Card(
+            Card(onClick = { onOpen(sel.key) },
                 colors = CardDefaults.cardColors(containerColor = Palette.surface2),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             ) {
@@ -414,7 +421,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                         )
                         sel.topFlag?.let { Text(it.kind.label + " — " + it.confidence.label, color = confColor(it.confidence), fontSize = 12.sp) }
                     }
-                    Button(onClick = { onOpen(sel.key) }) { Text("Find") }
+                    Button(onClick = { onOpen(sel.key) }) { Text("Details") }
                 }
             }
         }

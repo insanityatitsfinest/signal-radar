@@ -61,4 +61,22 @@ class DashboardTest {
         rule.onNodeWithText("Demo 179").performClick()
         rule.runOnIdle { assertEquals("id179", opened) }
     }
+
+    @Test fun secondTapOpensSingleRadio() {
+        var opened = ""
+        val now = System.currentTimeMillis()
+        val d = Device("one", Source.BLE, "addr", "Demo", null, "Test", -65, -65f,
+            -59, now, now, 1, false, emptyList(), emptyList(), geoDistanceM = 0.15, geoBearingDeg = 90.0)
+        rule.setContent { AppTheme { RadarScreen(listOf(d), { opened = it }) } }
+        fun tap() {
+            rule.onNodeWithTag("radar").performTouchInput { click(center + Offset(width * 0.038f, 0f)) }
+            rule.mainClock.advanceTimeBy(600L)
+            rule.waitForIdle()
+        }
+        tap()
+        rule.onNodeWithText("Details").assertExists()
+        rule.runOnIdle { assertEquals("", opened) }
+        tap()
+        rule.runOnIdle { assertEquals("one", opened) }
+    }
 }

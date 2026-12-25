@@ -193,6 +193,7 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     val status by ScanEngine.status.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
+    LaunchedEffect(tab) { if (tab == Tab.RADAR.ordinal) snackbar.currentSnackbarData?.dismiss() }
     var locationOn by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -204,6 +205,7 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     LaunchedEffect(Unit) {
         ScanEngine.newThreat.collect { d ->
             vibrate(ctx, if (d.hasThreat(Confidence.HIGH)) 600L else 250L)
+            if (tab == Tab.RADAR.ordinal) return@collect
             val f = d.topFlag
             val res = snackbar.showSnackbar(
                 message = "${f?.kind?.label ?: "Alert"}: ${d.displayName}",
@@ -230,7 +232,7 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
 
     val threatCount = devices.count { it.hasThreat(Confidence.MEDIUM) }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { if (tab != Tab.RADAR.ordinal) SnackbarHost(snackbar) },
         containerColor = Palette.bg,
         bottomBar = {
             NavigationBar(containerColor = Palette.surface) {
