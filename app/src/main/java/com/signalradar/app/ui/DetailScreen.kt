@@ -85,12 +85,19 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
     val trusted by ScanEngine.trusted.collectAsState()
     val foreground = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
         .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-    val now = System.currentTimeMillis()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val eco by ScanEngine.eco.collectAsState()
+    LaunchedEffect(foreground) {
+        while (foreground && isActive) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
     val bearing = d?.bearingAtTime(now)
 
     // Faster Wi-Fi refresh while hunting a Wi-Fi device (works fully if scan throttling is off in Developer options)
-    LaunchedEffect(key) {
-        if (key.startsWith("W:")) while (isActive) {
+    LaunchedEffect(key, foreground, eco) {
+        if (foreground && !eco && key.startsWith("W:")) while (isActive) {
             ScanEngine.requestWifiScan(); delay(5000)
         }
     }
@@ -191,7 +198,7 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Proximity beeper", fontWeight = FontWeight.SemiBold)
-                                Text("Beeps faster as the signal gets stronger", fontSize = 12.sp, color = Palette.muted)
+                                Text(if (beep && !d.audibleAt(now)) "Paused until a new signal arrives" else "Beeps faster as the signal gets stronger", fontSize = 12.sp, color = Palette.muted)
                             }
                             Switch(checked = beep, onCheckedChange = { beep = it })
                         }
@@ -372,7 +379,8 @@ private fun Sparkline(h: List<Int>, color: Color) {
 
 @Composable
 private fun SweepPlot(rec: SweepRecorder, heading: Float, saved: Float?, tick: Int) {
-    val values = remember(tick, heading) { rec.values() }
+    val values = remember(tick) { rec.values() }
+    val peak = remember(tick) { rec.estimate() }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(200.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
@@ -395,7 +403,7 @@ private fun SweepPlot(rec: SweepRecorder, heading: Float, saved: Float?, tick: I
             }
             val h = Math.toRadians(heading.toDouble())
             drawLine(Color.White, c, Offset(c.x + r * sin(h).toFloat(), c.y - r * cos(h).toFloat()), 2f)
-            (rec.estimate() ?: saved)?.let { e ->
+            (peak ?: saved)?.let { e ->
                 val a = Math.toRadians(e.toDouble())
                 drawLine(Palette.red, c, Offset(c.x + (r + 6f) * sin(a).toFloat(), c.y - (r + 6f) * cos(a).toFloat()), 5f)
             }
