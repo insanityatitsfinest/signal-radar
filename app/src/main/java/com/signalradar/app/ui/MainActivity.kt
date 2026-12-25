@@ -40,9 +40,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -191,7 +188,6 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
         } ?: d }
     }
     val status by ScanEngine.status.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
 
     var locationOn by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -204,13 +200,6 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     LaunchedEffect(Unit) {
         ScanEngine.newThreat.collect { d ->
             vibrate(ctx, if (d.hasThreat(Confidence.HIGH)) 600L else 250L)
-            val f = d.topFlag
-            val res = snackbar.showSnackbar(
-                message = "${f?.kind?.label ?: "Alert"}: ${d.displayName}",
-                actionLabel = "View",
-                withDismissAction = true,
-            )
-            if (res == SnackbarResult.ActionPerformed) detailKey = d.key
         }
     }
 
@@ -230,7 +219,6 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
 
     val threatCount = devices.count { it.hasThreat(Confidence.MEDIUM) }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         containerColor = Palette.bg,
         bottomBar = {
             NavigationBar(containerColor = Palette.surface) {

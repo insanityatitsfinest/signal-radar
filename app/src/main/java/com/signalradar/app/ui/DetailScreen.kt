@@ -184,6 +184,7 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                 }
             }
 
+            item { DeviceReview(d, foreground) }
             item { NameEditor(d, androidx.lifecycle.viewmodel.compose.viewModel()) }
             item { FindPanel(d, now) }
             item { Explanation(d) }

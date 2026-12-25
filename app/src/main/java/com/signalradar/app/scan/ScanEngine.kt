@@ -422,13 +422,14 @@ object ScanEngine {
 
         // Service UUIDs + service data
         val uuids16 = LinkedHashSet<Int>()
-        val serviceNames = ArrayList<String>()
+        val serviceNames = LinkedHashSet<String>()
         rec?.serviceUuids?.forEach { pu ->
             val s = short16(pu.uuid)
             if (s != null) uuids16 += s else serviceNames += pu.uuid.toString()
         }
         rec?.serviceData?.forEach { (pu, data) ->
             val s = short16(pu.uuid)
+            if (s == null) serviceNames += pu.uuid.toString()
             if (s != null) {
                 uuids16 += s
                 if (s == 0xFEAA && data != null && data.isNotEmpty() && (data[0].toInt() == 0x40 || data[0].toInt() == 0x41)) {

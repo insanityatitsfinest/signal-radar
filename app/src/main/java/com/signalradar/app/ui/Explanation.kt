@@ -33,8 +33,9 @@ fun Explanation(d: Device) {
     var install by remember(d.key) { mutableStateOf(false) }
     var task by remember(d.key) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    val fallback = localSummary(d)
     fun explain(download: Boolean) {
-        task = scope.launch {
+        task = scope.launch(start = CoroutineStart.LAZY) {
             val input = facts
             install = false
             result = if (download) "Downloading the on-device model…" else "Checking Gemini Nano…"
@@ -45,32 +46,36 @@ fun Explanation(d: Device) {
                     when (model.checkStatus()) {
                         FeatureStatus.AVAILABLE -> {
                             result = "Explaining locally…"
-                            val answer = model.generateContent("Explain this radio observation in two short sentences. " +
-                                "Use only the given facts. Explain uncertainty. Do not infer owner, intent, safety, location or identity. " + input)
-                            result = "AI estimate at request time · " + (answer.candidates.firstOrNull()?.text?.take(600)
-                                ?: "No explanation was returned.")
+                            val answer = withTimeout(25000L) { model.generateContent("Explain this radio observation in two short sentences. " +
+                                "Use only the given facts. Explain uncertainty. Do not infer owner, intent, safety, location or identity. " + input) }
+                            result = "AI estimate at request time · " + (answer.candidates.firstOrNull()?.text?.takeIf { it.isNotBlank() }?.take(600)
+                                ?: "No generated answer. See the local summary.")
                         }
                         FeatureStatus.DOWNLOADABLE -> {
                             install = true
                             result = "Optional model download uses data and storage. Wi-Fi recommended."
                         }
                         FeatureStatus.DOWNLOADING -> result = "Model downloading. Try again later."
-                        else -> result = "Local AI unavailable on this device. The evidence above still works offline."
+                        else -> result = "Gemini Nano unavailable on this Android configuration. Local summary shown above."
                     }
                 } finally { model.close() }
+            } catch (e: TimeoutCancellationException) {
+                result = "Gemini Nano timed out. Retry or use the local summary."
             } catch (e: CancellationException) {
                 result = ""
                 throw e
             } catch (e: Exception) {
-                result = "Local AI unavailable. Check model availability and try again."
+                result = "Gemini Nano failed (${e.javaClass.simpleName}). Check Android System Intelligence and AICore updates."
             } finally { task = null }
         }
+        task?.start()
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(facts, color = Palette.text)
+        Text("Local summary · $fallback", color = Palette.green, fontSize = 13.sp)
         Text("These clues cannot confirm identity or intent. AI can make mistakes.", fontSize = 12.sp, color = Palette.muted)
         if (result.isNotBlank()) Text(result, fontSize = 13.sp, color = Palette.ble)
         if (task != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel explanation") }
-        else OutlinedButton(onClick = { explain(install) }) { Text(if (install) "Download model and explain" else "Explain on device") }
+        else OutlinedButton(onClick = { explain(install) }) { Text(if (install) "Download model and explain" else "Explain with Gemini Nano") }
     }
 }
