@@ -51,7 +51,7 @@ import com.signalradar.app.scan.Vendors
 import kotlinx.coroutines.launch
 
 @Composable
-fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}) {
+fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}, openGatt: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val now = System.currentTimeMillis()
@@ -87,10 +87,12 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
     val pineDevices = devices.filter { it.source == Source.PINEAPPLE }
 
     LazyColumn(Modifier.fillMaxSize()) {
+        item { GattBanner(openGatt) }
         item { ManufacturerDirectory() }
         item { GattDirectory() }
         item {
             Text("Tools", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.green, modifier = Modifier.padding(16.dp, 8.dp))
+            Text("Signal Radar version ${appVersion()}", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
         item {

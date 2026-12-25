@@ -41,11 +41,11 @@ class ExplorerActions(
 )
 
 @Composable
-fun GattExplorerScreen(address: String, d: Device?, onBack: () -> Unit) {
+fun GattExplorerScreen(address: String, d: Device?, fallbackName: String? = null, onBack: () -> Unit) {
     val model: GattModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val link by model.link.collectAsState()
     val log by model.log.collectAsState()
-    val name = d?.displayName ?: "Device"
+    val name = d?.displayName ?: fallbackName ?: "Device"
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val watcher = androidx.lifecycle.LifecycleEventObserver { _, e ->
@@ -65,6 +65,8 @@ fun GattExplorerScreen(address: String, d: Device?, onBack: () -> Unit) {
     }
     val ctx = LocalContext.current
     val paired = remember(address, link.pairing) { runCatching { GattSession.paired(ctx, address) != null }.getOrDefault(false) }
+    // Picking one of your own paired devices is the go-ahead. Anything else waits for the Connect button.
+    LaunchedEffect(address) { if (paired && model.link.value.phase == Link.Phase.IDLE) model.connect(address) }
     val leave = { model.close(); onBack() }
     androidx.activity.compose.BackHandler(onBack = leave)
     ExplorerView(name, paired, d?.broadcast, link, log, actions, leave)

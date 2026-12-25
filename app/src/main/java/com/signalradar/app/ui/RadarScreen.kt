@@ -140,7 +140,7 @@ internal class RadarLayout {
 }
 
 @Composable
-fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}) {
+fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}, openGatt: () -> Unit = {}) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
     val indoors by ScanEngine.indoors.collectAsState()
@@ -254,6 +254,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                     "${frame.size} on radar · ${devices.size} seen · heading ${heading.toInt()}°",
                     fontSize = 12.sp, color = Palette.muted,
                 )
+                Text("Version ${appVersion()}", fontSize = 12.sp, color = Palette.muted)
             }
             Text(
                 listOfNotNull(
@@ -265,6 +266,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             )
         }
 
+        GattBanner(openGatt)
         SummaryBar(groups, segment, openHistory) { group ->
             selected = null
             segment = if (segment == group) null else group

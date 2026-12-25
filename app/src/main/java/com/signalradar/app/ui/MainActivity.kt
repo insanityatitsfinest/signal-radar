@@ -62,6 +62,7 @@ import androidx.core.content.ContextCompat
 import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Heading
 import com.signalradar.app.scan.ScanEngine
+import com.signalradar.app.scan.Source
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -183,6 +184,8 @@ internal fun AppRoot(
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lensOpen by rememberSaveable { mutableStateOf(false) }
     var explore by rememberSaveable { mutableStateOf<String?>(null) }
+    var exploreName by rememberSaveable { mutableStateOf<String?>(null) }
+    var gattOpen by rememberSaveable { mutableStateOf(false) }
     var serverOpen by rememberSaveable { mutableStateOf(false) }
     // Opening a device replaces the whole screen, and so does changing tabs. This keeps each tab's
     // filter, search text, sort order and scroll position until you come back to it.
@@ -213,7 +216,7 @@ internal fun AppRoot(
         }
     }
 
-    BackHandler(enabled = (detailKey != null && explore == null) || lensOpen) { // the explorer and the phone-as-device screen close themselves
+    BackHandler(enabled = (detailKey != null && explore == null) || lensOpen) { // the GATT and phone-as-device screens close themselves
         if (lensOpen) lensOpen = false else detailKey = null
     }
 
@@ -221,12 +224,38 @@ internal fun AppRoot(
         LensFinderScreen(onBack = { lensOpen = false })
         return
     }
+    // What keeps scanning from working, shown wherever people wait for devices to turn up.
+    val warnings: @Composable () -> Unit = {
+        if (Prefs.failed.collectAsState().value) Text("Settings could not be saved. Check available storage.", color = Palette.amber)
+        if (!fullAccess) InfoCard("Limited access", "Tap to enable missing Bluetooth or Wi-Fi permissions.", Palette.amber, onClick = request)
+        val warn = when {
+            !status.bluetoothOn -> "Bluetooth is off. Tap here to turn it on, then your Bluetooth devices show up." to Settings.ACTION_BLUETOOTH_SETTINGS
+            !locationOn -> "Location is off. Android hides Wi-Fi and Bluetooth devices until it's on. Tap here to turn it on." to Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            status.message != null -> status.message!! to null
+            else -> null
+        }
+        if (warn != null) InfoCard("Heads up", warn.first, Palette.amber, onClick = warn.second?.let { a ->
+            { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
+    }
+
+    // The explorer sits on top of whichever screen opened it, so Back returns there.
+    val address = explore
+    if (address != null) {
+        val d = devices.filter { it.address == address }.let { l -> l.firstOrNull { it.source == Source.BLE } ?: l.firstOrNull() }
+        GattExplorerScreen(address, d, exploreName) { explore = null }
+        return
+    }
     val dk = detailKey
     if (dk != null) {
-        val address = explore
-        if (address != null) GattExplorerScreen(address, devices.firstOrNull { it.key == dk }) { explore = null }
-        else screens.SaveableStateProvider("detail $dk") {
-            DetailScreen(dk, devices, onExplore = { explore = it }, onBack = { detailKey = null })
+        screens.SaveableStateProvider("detail $dk") {
+            DetailScreen(dk, devices, onExplore = { exploreName = null; explore = it }, onBack = { detailKey = null })
+        }
+        return
+    }
+    if (gattOpen) {
+        screens.SaveableStateProvider("gatt") {
+            GattPickerScreen(devices, warnings, onBack = { gattOpen = false }) { address, name -> exploreName = name; explore = address }
         }
         return
     }
@@ -264,27 +293,15 @@ internal fun AppRoot(
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                if (Prefs.failed.collectAsState().value) Text("Settings could not be saved. Check available storage.", color = Palette.amber)
-                if (!fullAccess) InfoCard("Limited access", "Tap to enable missing Bluetooth or Wi-Fi permissions.", Palette.amber, onClick = request)
-                val warn = when {
-                    !status.bluetoothOn -> "Bluetooth is off — turn it on to scan Bluetooth devices." to Settings.ACTION_BLUETOOTH_SETTINGS
-                    !locationOn -> "Location is off — Android hides Wi-Fi and Bluetooth scan results until it's on." to Settings.ACTION_LOCATION_SOURCE_SETTINGS
-                    status.message != null -> status.message!! to null
-                    else -> null
-                }
-                if (warn != null) {
-                    InfoCard("Heads up", warn.first, Palette.amber, onClick = warn.second?.let { a ->
-                        { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    })
-                }
+                warnings()
                 Box(Modifier.weight(1f)) {
                     val current = Tab.entries[tab]
                     screens.SaveableStateProvider(current.name) { when (current) {
                         Tab.HISTORY -> HistoryScreen(journal, devices)
-                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal })
-                        Tab.DEVICES -> DevicesScreen(devices, onOpen = { detailKey = it })
+                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal }, openGatt = { gattOpen = true })
+                        Tab.DEVICES -> DevicesScreen(devices, openGatt = { gattOpen = true }, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
-                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true })
+                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true }, openGatt = { gattOpen = true })
                     } }
                 }
             }

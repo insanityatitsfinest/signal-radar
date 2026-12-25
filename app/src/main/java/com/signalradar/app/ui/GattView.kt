@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 
 /** The "connect and read" part of a Bluetooth device's page. */
 @Composable
-internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean, explore: () -> Unit) {
+internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean) {
     val ctx = LocalContext.current
     var loading by remember(d.key) { mutableStateOf(false) }
     var progress by remember(d.key) { mutableStateOf("") }
@@ -43,21 +43,22 @@ internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean, exp
         }
         loading = false
     }
-    Text("Paired accessories only. Reads what the device shares and never changes it. This phone remembers its maker, model and type to name it in your list.")
+    val paired = remember(d.address, loading) { runCatching { GattSession.paired(ctx, d.address) != null }.getOrDefault(false) }
+    Text("Quick look: reads what the device shares and never changes it. This phone remembers its maker, model and type to name it in your list.")
+    if (!paired) Text("It isn't paired with your phone. Connect only if it's yours or you have permission.", fontSize = 13.sp, color = Palette.amber)
     OutlinedButton(enabled = foreground && (loading || connectable), onClick = { loading = !loading }) {
         Text(if (loading) "Cancel" else "Connect and read device info")
     }
     if (loading) Text(progress, color = Palette.muted)
     if (problem.isNotBlank()) GattResult(problem)
     report?.let { GattReportView(it) }
-    OutlinedButton(enabled = foreground && !loading && connectable, onClick = explore) { Text("Open GATT explorer") }
-    Text("The explorer can read one item at a time, watch live updates, send values and show connection details.", fontSize = 12.sp, color = Palette.muted)
 }
 
 private suspend fun readEverything(ctx: android.content.Context, address: String, step: (String) -> Unit, show: (GattReport) -> Unit) {
     withContext(Dispatchers.IO) { Vendors.load(ctx.applicationContext) }
     val peer = GattSession.paired(ctx, address)
-        ?: throw GattSession.Ended("This device isn't paired with your phone. Pair it in Android's Bluetooth settings first.")
+        ?: ScanEngine.bluetoothDevice(address)
+        ?: throw GattSession.Ended("Android can't find this device right now. Bring it closer and try again.")
     val session = GattSession(ctx, peer)
     var report: GattReport? = null
     try {

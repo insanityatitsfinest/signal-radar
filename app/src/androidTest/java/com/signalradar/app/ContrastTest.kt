@@ -43,7 +43,7 @@ class ContrastTest {
             }
         }
         checkInk(rule.onNodeWithContentDescription("Back", useUnmergedTree = true))
-        listOf("Demo accessory", "Visible without", "0x0072", "Connectable ·", "Paired accessories only", "No matching paired").forEach {
+        listOf("Demo accessory", "Visible without", "0x0072", "Connectable ·", "Quick look:", "No matching paired").forEach {
             checkInk(rule.onNodeWithText(it, substring = true, useUnmergedTree = true))
         }
     }

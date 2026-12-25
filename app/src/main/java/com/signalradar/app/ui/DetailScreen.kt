@@ -181,8 +181,10 @@ fun DetailScreen(key: String, devices: List<Device>, onExplore: (String) -> Unit
                 }
             }
 
+            // Up here, and outside the part that grows after a read, so it's always in the same place.
+            item(key = "gatt") { GattEntry(d, devices) { onExplore(d.address) } }
             item { Explanation(d) }
-            item { DeviceReview(d, foreground) { onExplore(d.address) } }
+            item { DeviceReview(d, foreground) }
             item { NameEditor(d, androidx.lifecycle.viewmodel.compose.viewModel()) }
             item { FindPanel(d, now) }
             item {

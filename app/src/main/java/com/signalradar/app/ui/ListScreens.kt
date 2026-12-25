@@ -35,7 +35,7 @@ import com.signalradar.app.scan.Source
 import com.signalradar.app.scan.ThreatKind
 
 @Composable
-fun DevicesScreen(devices: List<Device>, onOpen: (String) -> Unit) {
+fun DevicesScreen(devices: List<Device>, openGatt: () -> Unit = {}, onOpen: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
@@ -55,6 +55,7 @@ fun DevicesScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        GattBanner(openGatt)
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             placeholder = { Text("Search name, maker, MAC…") },

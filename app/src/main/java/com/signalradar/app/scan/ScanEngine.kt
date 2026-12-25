@@ -504,6 +504,8 @@ object ScanEngine {
             if (old != null && old.lastSeen > now) return
             val d = Device(
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
+                // Many devices mix connectable and plain broadcasts, so one plain one doesn't mean no.
+                connectable = result.isConnectable || old?.connectable == true,
                 broadcast = rec?.bytes?.copyOf(rec.bytes.size) ?: old?.broadcast,
                 recentServices = (serviceNames.toList() + old?.recentServices.orEmpty()).distinct().take(32),
                 category = category ?: old?.category ?: "BLE device",
@@ -682,15 +684,23 @@ object ScanEngine {
 
         val key = "C:$addr"
         synchronized(lock) {
+            handles.getOrPut(addr) { dev }
             val old = devices[key]
             val d = Device(
-                key = key, source = Source.CLASSIC, address = addr, name = name ?: old?.name, vendor = vendor,
+                key = key, source = Source.CLASSIC, address = addr, connectable = leType(dev), name = name ?: old?.name, vendor = vendor,
                 category = category, rssi = null, smoothRssi = null, measuredPower = -55,
                 firstSeen = now, lastSeen = now, seenCount = 1, randomizedAddress = false,
                 details = details, flags = Classifier.merge(*flagLists.toTypedArray()),
             )
             store(old, d, rssi)
         }
+    }
+
+    /** True for devices that also speak Bluetooth LE, false for classic only, null when Android doesn't know. */
+    private fun leType(d: BluetoothDevice): Boolean? = when (runCatching { d.type }.getOrNull()) {
+        BluetoothDevice.DEVICE_TYPE_LE, BluetoothDevice.DEVICE_TYPE_DUAL -> true
+        BluetoothDevice.DEVICE_TYPE_CLASSIC -> false
+        else -> null
     }
 
     private fun classLabel(c: BluetoothClass): String {

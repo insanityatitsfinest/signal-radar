@@ -31,7 +31,7 @@ internal fun advertisedServices(d: Device): List<String> =
         .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
 @Composable
-fun DeviceReview(d: Device, foreground: Boolean, explore: () -> Unit = {}) {
+fun DeviceReview(d: Device, foreground: Boolean) {
     if (d.source != Source.WIFI && d.source != Source.BLE) return
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Security overview", color = Palette.green)
@@ -47,9 +47,8 @@ fun DeviceReview(d: Device, foreground: Boolean, explore: () -> Unit = {}) {
             else androidx.compose.foundation.text.selection.SelectionContainer {
                 Text(advertised.joinToString("\n\n") { GattCatalog.describeService(it) }, color = Palette.text)
             }
-            val connectable = d.details.firstOrNull { it.first == "Connectable" }?.second
-            Text("Connectable · " + (connectable ?: "Unknown") + ". Service availability alone cannot confirm a vulnerability.")
-            GattPanel(d, foreground, connectable != "no", explore)
+            Text("Connectable · " + (when (d.connectable) { true -> "yes"; false -> "no"; null -> "Unknown" }) + ". Service availability alone cannot confirm a vulnerability.")
+            GattPanel(d, foreground, d.connectable != false)
         }
     }
 }

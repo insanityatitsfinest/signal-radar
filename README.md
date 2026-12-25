@@ -20,7 +20,7 @@ Every push builds a new numbered release; new versions install over 1.74 and new
   name, says what each one is for and shows the actual values. Values nobody has published how to read get clearly marked guesses,
   and you can give unknown codes your own names. It only reads. The maker, model and type a device reports are kept on the phone
   and used to name it in the list. Serial numbers stay covered until you tap *Show*.
-- **GATT explorer** – opens from any connectable Bluetooth LE device. Read single items and their descriptors, watch live updates, send values
+- **GATT explorer** – the green card at the top of the Radar, Devices and Tools screens. Pick a paired or nearby Bluetooth LE device, or use the button near the top of its page. If a device can't be opened, the app says why and what to try. Read single items and their descriptors, watch live updates, send values
   (with a reply, without one, signed, or double-checked), and see or change message size (MTU), radio mode (PHY) and pace (connection
   priority). It also shows live signal, pairing state and the raw broadcast. Nothing is sent until you confirm it, and items that can update, reset or
   unlock a device need an extra tick. The session log leaves the phone only when you save or share it.

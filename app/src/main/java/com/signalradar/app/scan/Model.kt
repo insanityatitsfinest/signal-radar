@@ -62,6 +62,8 @@ data class Device(
     val model: String? = null,
     /** The latest raw Bluetooth LE broadcast. */
     val broadcast: ByteArray? = null,
+    /** Whether it accepts Bluetooth LE connections. Null when that isn't known. */
+    val connectable: Boolean? = null,
 ) {
     fun audibleAt(now: Long): Boolean =
         smoothRssi != null && now - signalAt in 0L..15_000L
