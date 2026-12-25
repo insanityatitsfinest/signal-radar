@@ -165,9 +165,21 @@ class MainActivity: ComponentActivity() {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=18.dp),
             verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Spacer(Modifier.height(6.dp))
-            Text("SignalRadar  PRO",fontSize=27.sp)
+            val sections=mapOf(5 to "Home",0 to "Wi-Fi",1 to "Bluetooth",2 to "USB",3 to "Root",6 to "Network",7 to "Firewall",8 to "Hardware",9 to "Security",10 to "Automation",11 to "AI",12 to "Reports",4 to "Saved")
+            var menu by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Text("SignalRadar  PRO",fontSize=23.sp,modifier=Modifier.weight(1f))
+                Box {
+                    TextButton(onClick={menu=true}) { Text("Sections ▾") }
+                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                        sections.forEach { (index,name) ->
+                            DropdownMenuItem(text={Text(name)},onClick={tab=index;menu=false})
+                        }
+                    }
+                }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                mapOf(5 to "Home",0 to "Wi-Fi",1 to "Bluetooth",2 to "USB",3 to "Root",6 to "Network",7 to "Firewall",8 to "Hardware",9 to "Security",10 to "Automation",11 to "AI",12 to "Reports",4 to "Saved").forEach { (i,s) ->
+                sections.forEach { (i,s) ->
                     FilterChip(selected=tab==i,onClick={tab=i},label={Text(s,fontSize=12.sp)})
                 }
             }

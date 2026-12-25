@@ -61,6 +61,15 @@ import java.security.MessageDigest
     val apps by produceState(initialValue=emptyList<AppRow>()) { value=c.visibleApps() }
     var query by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<AppRow?>(null) }
+    Panel("PATCH ADVISORIES") {
+        Text("Android patch level · "+android.os.Build.VERSION.SECURITY_PATCH)
+        Text("Look up a published advisory. A patch date alone cannot determine whether this build is affected.")
+        var advisory by remember { mutableStateOf("") }
+        OutlinedTextField(advisory,{advisory=it.trim().uppercase()},singleLine=true,label={Text("CVE identifier")})
+        fun browse(url:String) { runCatching { c.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))) } }
+        Button(enabled=advisory.matches(Regex("CVE-[0-9]{4}-[0-9]{4,12}")),onClick={browse("https://nvd.nist.gov/vuln/detail/"+advisory)}) { Text("Open NVD advisory") }
+        TextButton(onClick={browse("https://source.android.com/docs/security/bulletin")}) { Text("Android security bulletins") }
+    }
     Panel("DEVICE ACCESS") {
         val admins=c.getSystemService(DevicePolicyManager::class.java).activeAdmins.orEmpty()
         Text("Device administrators\n"+admins.joinToString("\n"){it.packageName}.ifBlank { "None listed" })

@@ -88,11 +88,37 @@ while read -r key val unit; do
 done < /proc/meminfo
 field "Swappiness" /proc/sys/vm/swappiness
 field "ZRAM algorithm" /sys/block/zram0/comp_algorithm
+section "Processor load · one second"
+if [ -r /proc/stat ]; then
+    { grep '^cpu' /proc/stat; sleep 1; grep '^cpu' /proc/stat; } | awk '
+    { sum=0; for (i=2;i<=9;i++) sum+=$i; idle=$5+$6
+      if ($1 in total && sum>total[$1])
+        printf "%s\t%.1f%%\n",$1,100*(1-(idle-rest[$1])/(sum-total[$1]))
+      total[$1]=sum; rest[$1]=idle }'
+fi
+field "GPU utilization" /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage
+field "GPU busy and total ticks" /sys/class/kgsl/kgsl-3d0/gpubusy
+section "Platform capabilities"
+field "Charging threshold" /sys/class/power_supply/battery/charge_control_end_threshold " %"
+field "Power supply input suspended" /sys/class/power_supply/battery/input_suspend
+field "Battery charging enabled" /sys/class/power_supply/battery/charging_enabled
+field "OTG switch" /sys/class/power_supply/usb/otg_switch
+row "Wi-Fi firmware property" "$(getprop vendor.wlan.firmware.version)"
+row "Bluetooth platform" "$(getprop ro.bluetooth.library_name)"
+row "Baseband" "$(getprop gsm.version.baseband)"
+row "Build" "$(getprop ro.build.display.id)"
 section "Thermal sensors"
 for z in /sys/class/thermal/thermal_zone*; do
   [ -r "$z/type" ] || continue
   IFS= read -r label < "$z/type"
   field "$label" "$z/temp" " raw"
+done
+section "System file fingerprints"
+for file in /system/bin/app_process64 /system/bin/sh /system/bin/linker64 /system/framework/framework.jar /system/etc/hosts /vendor/build.prop; do
+    if [ -f "$file" ]; then
+        result=$(sha256sum "$file")
+        row "$file" "$(printf '%s' "$result" | cut -d ' ' -f 1)"
+    fi
 done
 section "Kernel modules"
 if [ -r /proc/modules ]; then

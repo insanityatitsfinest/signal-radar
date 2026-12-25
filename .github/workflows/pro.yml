@@ -58,6 +58,25 @@ jobs:
             exit 1
           fi
 
+      - name: Android 15 launch and navigation smoke test
+        timeout-minutes: 12
+        run: |
+          set -eo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chmod 666 /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-35;default;x86_64" > /tmp/sdk.log
+          echo no | avdmanager create avd -n pro -k "system-images;android-35;default;x86_64" --force
+          emulator @pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
+          trap 'adb logcat -b crash -d | tail -80; tail -20 /tmp/emu.log; adb emu kill || true' EXIT
+          timeout 180 adb wait-for-device
+          for n in {1..100}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install pro/build/outputs/apk/release/pro-release.apk
+          adb shell am start -W -n com.signalradar.pro/.MainActivity
+          python3 pro/smoke.py
       - name: Publish Pro prerelease
         env:
           GH_TOKEN: ${{ github.token }}

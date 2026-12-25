@@ -101,7 +101,14 @@ internal class Monitor(val ctx:Context) {
         usb=ids
         val limit=prefs.getInt("limit",42)
         if(current.temp>=limit && (prev==null || prev.temp<limit) && prefs.getBoolean("heat",false)) events.add("Battery reached $limit °C")
-        if(prev?.version!=null && prev.version!=current.version) events.add("OS version changed")
+        if(prefs.getBoolean("os",false)) {
+            val build=Build.FINGERPRINT
+            val old=prefs.getString("build",null)
+            if(old!=build) {
+                if(old!=null) events.add("OS build changed")
+                prefs.edit().putString("build",build).apply()
+            }
+        }
         if(prefs.getBoolean("history",false) && time-lastSaved>=60000) {
             record("Minute sample · RSSI ${rssi ?: "unavailable"}")
             lastSaved=time
@@ -204,7 +211,7 @@ internal class Monitor(val ctx:Context) {
         10 -> {
             Panel("WHILE PRO IS OPEN") {
                 Text("Enabled events show an in-app alert and save a snapshot locally.")
-                for((key,label) in mapOf("network" to "Connection changes","usb" to "USB changes","heat" to "Battery temperature","history" to "Log every minute without alerts")) {
+                for((key,label) in mapOf("network" to "Connection changes","usb" to "USB changes","heat" to "Battery temperature","os" to "Detect OS updates on next launch","history" to "Log every minute without alerts")) {
                     var flag by remember(key) { mutableStateOf(m.prefs.getBoolean(key,false)) }
                     Toggle(label,flag){ flag=it;m.prefs.edit().putBoolean(key,it).apply() }
                 }
@@ -303,7 +310,16 @@ internal fun advice(p:Pulse)=buildList {
                         con.outputStream.bufferedWriter().use { it.write(body.toString()) }
                         if(con.responseCode !in 200..299) "HTTP ${con.responseCode}. Check endpoint and access."
                         else {
-                            val reply=con.inputStream.bufferedReader().use { it.readText() }
+                            val reply=con.inputStream.bufferedReader().use { reader ->
+                                val buf=CharArray(131072)
+                                var used=0
+                                while(used<buf.size) {
+                                    val count=reader.read(buf,used,buf.size-used)
+                                    if(count<0) break
+                                    used+=count
+                                }
+                                String(buf,0,used)
+                            }
                             JSONObject(reply).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                         }
                     } finally { con.disconnect() }

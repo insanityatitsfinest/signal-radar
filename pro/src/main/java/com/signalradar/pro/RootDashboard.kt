@@ -60,7 +60,7 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
     var groups by remember { mutableStateOf(emptyList<ReadingGroup>()) }
     var selected by remember { mutableStateOf<String?>(null) }
     Panel("ROOT  /  LOCAL DIAGNOSTICS") {
-        Text("Read this phone’s hardware and system counters. No settings are changed. Results stay in memory until you leave this tab.")
+        Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved file hashes persist after leaving this tab.")
         Text(message,color=MaterialTheme.colorScheme.primary)
         if(job==null) {
             Button(onClick={
@@ -84,14 +84,33 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
             }) { Text(if(groups.isEmpty()) "Run root check" else "Refresh readings") }
         } else OutlinedButton(onClick={job?.cancel()}) { Text("Cancel") }
     }
-    if(groups.isNotEmpty()) Text("Tap a section to expand. Missing readings are hidden. Network totals are cumulative. Thermal values use the kernel’s raw units.")
+    if(groups.isNotEmpty()) Text("Tap a section to expand. Missing readings are hidden. Network totals are cumulative. Thermal values use raw units. Bars assume millidegrees and scale to 100 °C.")
+    val baseline=context.getSharedPreferences("integrity",0)
+    var trusted by remember { mutableStateOf(baseline.getString("files",null)) }
     groups.forEach { group ->
         Panel(group.title) {
             TextButton(onClick={selected=if(selected==group.title) null else group.title}) {
                 Text(if(selected==group.title) "Collapse" else "Show ${group.rows.size} readings")
             }
+            if(group.title=="System file fingerprints") {
+                val state=group.rows.joinToString("\n") { it.first+" "+it.second }
+                Text(when(trusted){null->"No comparison saved";state->"Matches saved hashes";else->"Files changed or unavailable. Check for system updates."})
+                if(trusted==null) TextButton(onClick={baseline.edit().putString("files",state).apply();trusted=state}) { Text("Save hash baseline") }
+                else TextButton(onClick={baseline.edit().clear().apply();trusted=null}) { Text("Forget hashes") }
+            }
             if(selected==group.title) group.rows.forEach { (label,value) ->
                 HorizontalDivider()
+                if(group.title.startsWith("Processor load")) {
+                    value.removeSuffix("%").toFloatOrNull()?.let { usage ->
+                        if(value.endsWith("%")) LinearProgressIndicator(progress={ (usage/100f).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+                    }
+                }
+                if(group.title=="Thermal sensors") {
+                    val raw=value.substringBefore(" ").toFloatOrNull()
+                    if(raw!=null && raw in 10000f..130000f) {
+                        LinearProgressIndicator(progress={ (raw/100000f).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth(),color=if(raw>75000) androidx.compose.ui.graphics.Color(0xffffb466) else MaterialTheme.colorScheme.primary)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text(label,Modifier.weight(1f))
                     Text(value,Modifier.weight(1f),color=MaterialTheme.colorScheme.primary)

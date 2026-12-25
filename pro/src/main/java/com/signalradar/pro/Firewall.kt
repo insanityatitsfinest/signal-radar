@@ -57,12 +57,16 @@ class Firewall:VpnService() {
                 status="$profile · waiting, no matching rules"
             } else {
                 val b=Builder().setSession("SignalRadar Pro").addAddress("192.0.2.1",32)
-                    .addAddress("2001:db8::1",128).addRoute("0.0.0.0",0).addRoute("::",0)
+                    .addAddress("2001:db8::1",128)
+                if(prefs.getBoolean("privateOnly",false)) {
+                    b.addRoute("10.0.0.0",8).addRoute("172.16.0.0",12).addRoute("192.168.0.0",16)
+                        .addRoute("169.254.0.0",16).addRoute("fc00::",7).addRoute("fe80::",10)
+                } else b.addRoute("0.0.0.0",0).addRoute("::",0)
                 for(pkg in apps) b.addAllowedApplication(pkg)
                 val next=requireNotNull(b.establish())
                 tunnel?.close()
                 tunnel=next
-                status="$profile · ${apps.size} selected"
+                status="$profile · ${apps.size} selected · "+if(prefs.getBoolean("privateOnly",false)) "private ranges" else "all traffic"
             }
             applied=signature
         } catch(e:Exception) {
@@ -110,7 +114,7 @@ class Firewall:VpnService() {
         else Firewall.status="VPN access denied"
     }
     Panel("LOCAL FIREWALL  /  "+Firewall.status) {
-        Text("Drops selected apps’ IPv4 and IPv6 traffic, including local access. Shared Android user IDs may affect multiple apps. No packets are read or stored.")
+        Text("By default drops selected apps’ IPv4 and IPv6 traffic, including local access. Shared Android user IDs may affect multiple apps. No packets are read or stored.")
         Text("Uses Android’s VPN slot. Rules follow the default transport and may briefly lag when switching networks. Stopping the service restores access.")
         if(Firewall.running) Button(onClick={c.stopService(service)}) { Text("Stop firewall") }
         else Button(onClick={confirm=true},enabled=selected.isNotEmpty() || profiles.any { prefs.getStringSet(it,emptySet()).orEmpty().isNotEmpty() }) { Text("Start firewall") }
@@ -123,6 +127,12 @@ class Firewall:VpnService() {
         },dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
     }
     if(!Firewall.running) Panel("BLOCK LIST  /  "+profile) {
+        var lan by remember { mutableStateOf(prefs.getBoolean("privateOnly",false)) }
+        Toggle("Block only private and link-local ranges",lan) {
+            lan=it
+            prefs.edit().putBoolean("privateOnly",it).apply()
+        }
+        if(lan) Text("Applies to every list. Local DNS may also stop. Public IPs and multicast remain outside the filter.")
         profiles.forEach { label ->
             FilterChip(selected=profile==label,onClick={profile=label},label={Text(label+" · "+prefs.getStringSet(label,emptySet()).orEmpty().size)})
         }
