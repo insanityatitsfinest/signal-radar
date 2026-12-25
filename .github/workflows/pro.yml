@@ -65,7 +65,12 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo chmod 666 /dev/kvm
           sdkmanager "platform-tools" "emulator" "system-images;android-35;default;x86_64" > /tmp/sdk.log
-          echo no | avdmanager create avd -n pro -k "system-images;android-35;default;x86_64" --force
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n pro -d pixel_5 -p "$ANDROID_AVD_HOME/pro.avd" -k "system-images;android-35;default;x86_64" --force
+          test -f "$ANDROID_AVD_HOME/pro.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/pro.avd" > "$ANDROID_AVD_HOME/pro.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 2048 -no-metrics > /tmp/emu.log 2>&1 &
           PID=$!
