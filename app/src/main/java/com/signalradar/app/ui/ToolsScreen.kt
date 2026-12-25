@@ -87,6 +87,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
     val pineDevices = devices.filter { it.source == Source.PINEAPPLE }
 
     LazyColumn(Modifier.fillMaxSize()) {
+        item { ManufacturerDirectory() }
         item {
             Text("Tools", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.green, modifier = Modifier.padding(16.dp, 8.dp))
         }
