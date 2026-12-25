@@ -83,5 +83,6 @@ object Vendors {
     fun prefix(mac: String): String = mac.take(8).uppercase()
 
     fun company(id: Int): String? = companies[id]
+    fun services(): Map<Int, String> = uuids
     fun uuid16(id: Int): String? = uuids[id]
 }
