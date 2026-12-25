@@ -34,20 +34,28 @@ fun Explanation(d: Device) {
     var task by remember(d.key) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     fun explain(download: Boolean) {
-        task = scope.launch {
+        if (task != null) return
+        task = scope.launch(start = CoroutineStart.LAZY) {
             val input = facts
             install = false
             result = if (download) "Downloading the on-device model…" else "Checking Gemini Nano…"
             try {
                 val model = Generation.getClient()
                 try {
-                    if (download && model.checkStatus() == FeatureStatus.DOWNLOADABLE) model.download().collect { }
-                    when (model.checkStatus()) {
+                    if (download && withTimeout(15000L) { model.checkStatus() } == FeatureStatus.DOWNLOADABLE) withTimeout(300_000L) {
+                        model.download().collect { update ->
+                            if (update is com.google.mlkit.genai.common.DownloadStatus.DownloadFailed) {
+                                install = true
+                                error("Download failed")
+                            }
+                        }
+                    }
+                    when (withTimeout(15000L) { model.checkStatus() }) {
                         FeatureStatus.AVAILABLE -> {
                             result = "Explaining locally…"
-                            val answer = model.generateContent("Explain this radio observation in two short sentences. " +
-                                "Use only the given facts. Explain uncertainty. Do not infer owner, intent, safety, location or identity. " + input)
-                            result = "AI estimate at request time · " + (answer.candidates.firstOrNull()?.text?.take(600)
+                            val answer = withTimeout(45000L) { model.generateContent("Explain this radio observation in two short sentences. " +
+                                "Use only the given facts. Explain uncertainty. Do not infer owner, intent, safety, location or identity. " + input) }
+                            result = "AI estimate at request time · " + (answer.candidates.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }?.take(600)
                                 ?: "No explanation was returned.")
                         }
                         FeatureStatus.DOWNLOADABLE -> {
@@ -58,16 +66,24 @@ fun Explanation(d: Device) {
                         else -> result = "Local AI unavailable on this device. The evidence above still works offline."
                     }
                 } finally { model.close() }
+            } catch (e: TimeoutCancellationException) {
+                result = "Gemini Nano timed out. Retry when the phone is idle."
             } catch (e: CancellationException) {
                 result = ""
                 throw e
             } catch (e: Exception) {
-                result = "Local AI unavailable. Check model availability and try again."
+                result = if (install) "Model download failed. Check free space and Wi-Fi, then retry." else "Gemini Nano failed (${e.javaClass.simpleName}). Check Android system updates and retry."
             } finally { task = null }
         }
+        task?.start()
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(facts, color = Palette.text)
+        Text("Offline guide · " + when {
+            d.isStale -> "Wait for a new reading before following this signal."
+            d.rssi == null -> "There is no strength reading to estimate proximity."
+            else -> "Walk a few steps and compare readings. Less negative dBm usually means a stronger signal. Reflections can distort distance and direction."
+        }, color = Palette.text, fontSize = 13.sp)
         Text("These clues cannot confirm identity or intent. AI can make mistakes.", fontSize = 12.sp, color = Palette.muted)
         if (result.isNotBlank()) Text(result, fontSize = 13.sp, color = Palette.ble)
         if (task != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel explanation") }
