@@ -2,6 +2,7 @@ package com.signalradar.app.ui
 
 import com.signalradar.app.net.AlprTracker
 import com.signalradar.app.net.Prefs
+import com.signalradar.app.edition.Edition
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         refresh()
+        ScanEngine.setBackground(false)
         Heading.start(this)
         if (ready && (granted || limited) && !started) startScanning()
     }
@@ -141,7 +143,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         Heading.stop()
         AlprTracker.pause(this)
-        ScanEngine.stop()
+        if (Edition.scansInBackground()) ScanEngine.setBackground(true) else ScanEngine.stop()
         started = false
     }
 }
@@ -187,6 +189,7 @@ internal fun AppRoot(
     var exploreName by rememberSaveable { mutableStateOf<String?>(null) }
     var gattOpen by rememberSaveable { mutableStateOf(false) }
     var serverOpen by rememberSaveable { mutableStateOf(false) }
+    var extraOpen by rememberSaveable { mutableStateOf(false) }
     // Opening a device replaces the whole screen, and so does changing tabs. This keeps each tab's
     // filter, search text, sort order and scroll position until you come back to it.
     val screens = rememberSaveableStateHolder()
@@ -264,6 +267,11 @@ internal fun AppRoot(
         return
     }
 
+    if (extraOpen) {
+        screens.SaveableStateProvider("extra") { Edition.Screen(devices, onBack = { extraOpen = false }) { detailKey = it } }
+        return
+    }
+
     val threatCount = devices.count { it.hasThreat(Confidence.MEDIUM) }
     Scaffold(
         containerColor = Palette.bg,
@@ -298,10 +306,10 @@ internal fun AppRoot(
                     val current = Tab.entries[tab]
                     screens.SaveableStateProvider(current.name) { when (current) {
                         Tab.HISTORY -> HistoryScreen(journal, devices)
-                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal }, openGatt = { gattOpen = true })
+                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true })
                         Tab.DEVICES -> DevicesScreen(devices, openGatt = { gattOpen = true }, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
-                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true }, openGatt = { gattOpen = true })
+                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true })
                     } }
                 }
             }

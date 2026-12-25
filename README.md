@@ -8,6 +8,10 @@ hidden cameras, camera glasses, body cams and trackers.
 Open the **Releases** page on your phone, download the newest `SignalRadar-1.N.apk`, and open it.
 Every push builds a new numbered release; new versions install over 1.74 and newer. Uninstall anything older first.
 
+### Rooted phones
+There's a second app, **Signal Radar Root**, for rooted phones only. It has its own release named *rooted phones only*, and the file is
+`SignalRadar-ROOTED-PHONES-ONLY-1.N.apk`. It installs next to the normal app. See [The rooted app](#the-rooted-app).
+
 ## What it does
 - **Radar** – live blips for BLE, classic Bluetooth and Wi-Fi devices. Distance comes from signal strength
   (Wi-Fi RTT when the access point supports it), shown as a range like "2–5 m" because walls and bodies move it
@@ -65,12 +69,35 @@ Existing trusted IDs move to Home. Settings use DataStore. Scans, comparisons an
 people who studied the device, listed in `GattMakers.kt`. They aren't confirmed by the maker, and the app says so.
 
 ## Limits (phone hardware)
-- Phones can't put Wi-Fi in monitor mode, so they can't see Wi-Fi *clients* or probe requests — only access points
+- Apps can't put a phone's Wi-Fi in monitor mode, so they can't see Wi-Fi *clients* or probe requests — only access points
   and Bluetooth advertisers. Newer Flock firmware is mostly radio-silent, which is why the ALPR map is included.
 - Android allows 4 Wi-Fi scans per 2 minutes per app. Turn off *Developer options → Wi-Fi scan throttling* for faster
   Wi-Fi updates.
 - Location must be on for Android to return scan results.
 
+## The rooted app
+Everything above, plus **Root tools** on the Radar and Tools screens. Root is asked for when you first start one. They only observe: nothing
+is transmitted, and nobody else's gadgets are touched. Code lives in `app/src/rooted`; the normal app contains none of it.
+
+| Tool | What it does | What it changes while it runs |
+| --- | --- | --- |
+| Faster Wi-Fi scanning | Scans as often as every 5 s, also in the background | Nothing (battery saving is off for the app if you pick background) |
+| Bluetooth traffic | Shows what the phone and its gadgets say to each other, with values explained | Android's Bluetooth log is on. Bluetooth restarts at start and stop |
+| Paired devices | Chip, version and encryption strength from Android's own list | Nothing. Keys are never read |
+| Listen to Wi-Fi | Access points and the gadgets using them, heard passively, and floods of disconnect messages | With the phone's own chip, Wi-Fi is off |
+| Network traffic | Which servers this phone's apps talk to, and which gadgets announce themselves | Nothing |
+| Wi-Fi link | Signal per antenna, real speed, busy channels | Nothing |
+| Plugged-in radios | What's on USB and whether the kernel can use it | Nothing |
+
+Everything is put back when a tool stops or the app closes. If the phone restarts in the middle, the app offers to put it back the next time.
+
+Passive listening with the phone's own chip needs a kernel whose Qualcomm Wi-Fi driver allows it (`/sys/module/wlan/parameters/con_mode`). The
+Snapdragon 865 phones' QCA6390 can do it, but many kernels hear one channel only or nothing, and a wrong one can restart the phone. The app checks and
+says so first. USB Wi-Fi adapters need a kernel with their driver.
+
+Root runs one small helper (`RootHelper.kt`) that knows a fixed list of jobs and takes only fixed words and numbers, so nothing heard over the air
+can end up in a root command.
+
 ## Build
-GitHub Actions builds the release APK on every push to `main` (`.github/workflows/build.yml`) and publishes a release.
+GitHub Actions builds both apps on every push to `main` (`.github/workflows/build.yml`) and publishes a release for each. Only the normal app's is marked latest.
 Vendor tables in `app/src/main/assets` are regenerated with `python3 scripts/gen_vendor_data.py`.

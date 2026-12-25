@@ -78,7 +78,7 @@ fun sourceColor(s: Source) = when (s) {
     Source.WIFI -> Palette.wifi
     Source.LAN -> Palette.lan
     Source.ALPR -> Palette.alpr
-    Source.PINEAPPLE -> Palette.pineapple
+    Source.PINEAPPLE, Source.MONITOR -> Palette.pineapple
 }
 
 fun confColor(c: Confidence) = when (c) {

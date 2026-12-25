@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.signalradar.app.edition.Edition
 import com.signalradar.app.net.AlprTracker
 import com.signalradar.app.net.LanScanner
 import com.signalradar.app.net.Pineapple
@@ -51,7 +52,7 @@ import com.signalradar.app.scan.Vendors
 import kotlinx.coroutines.launch
 
 @Composable
-fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}, openGatt: () -> Unit = {}) {
+fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val now = System.currentTimeMillis()
@@ -88,6 +89,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { GattBanner(openGatt) }
+        item { Edition.Banner(openExtra) }
         item { ManufacturerDirectory() }
         item { GattDirectory() }
         item {

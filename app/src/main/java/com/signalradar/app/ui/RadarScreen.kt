@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.signalradar.app.data.liveRadio
+import com.signalradar.app.edition.Edition
 import com.signalradar.app.scan.CRUISER_CATEGORY
 import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Device
@@ -140,7 +141,7 @@ internal class RadarLayout {
 }
 
 @Composable
-fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}, openGatt: () -> Unit = {}) {
+fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
     val indoors by ScanEngine.indoors.collectAsState()
@@ -182,7 +183,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             Source.CLASSIC -> showBt
             Source.WIFI -> showWifi
             Source.ALPR -> showAlpr
-            Source.PINEAPPLE -> showPineapple
+            Source.PINEAPPLE, Source.MONITOR -> showPineapple
             Source.LAN -> false
         }
         val fresh = d.source == Source.ALPR || !d.isStale
@@ -267,6 +268,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         }
 
         GattBanner(openGatt)
+        Edition.Banner(openExtra)
         SummaryBar(groups, segment, openHistory) { group ->
             selected = null
             segment = if (segment == group) null else group
@@ -463,7 +465,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             LegendChip("Bluetooth", Palette.classic, showBt) { showBt = !showBt }
             LegendChip("Wi-Fi", Palette.wifi, showWifi) { showWifi = !showWifi }
             LegendChip("ALPR map", Palette.alpr, showAlpr) { showAlpr = !showAlpr }
-            LegendChip("Pineapple", Palette.pineapple, showPineapple) { showPineapple = !showPineapple }
+            LegendChip(Edition.passiveLabel, Palette.pineapple, showPineapple) { showPineapple = !showPineapple }
             LegendChip("Cruisers", Color(0xFFFF3333), showCruisers) { showCruisers = !showCruisers }
             LegendChip("Threats only", Palette.red, threatsOnly) { threatsOnly = !threatsOnly }
         }

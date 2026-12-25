@@ -47,6 +47,20 @@ android {
         }
     }
 
+    // Two apps from one source. "standard" is the normal app and stays exactly as it was. "rooted" is a second
+    // app with its own ID and name, so both can be on one phone. Only src/rooted holds anything that uses root.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("standard") {
+            dimension = "edition"
+            isDefault = true
+        }
+        create("rooted") {
+            dimension = "edition"
+            applicationIdSuffix = ".rooted"
+        }
+    }
+
     // Release builds used to be debug builds, which never ran lint. Keep it from blocking a build.
     lint {
         checkReleaseBuilds = false

@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
@@ -369,6 +370,23 @@ object ScanEngine {
         }
     }
 
+    /**
+     * Android stops an app's open-ended Bluetooth LE scan when the screen goes off, but not one that says what it's
+     * looking for. This asks for the kinds of data nearly every broadcast has. Only the rooted edition turns it on.
+     */
+    @Volatile var background = false
+        private set
+    fun setBackground(on: Boolean) {
+        if (background == on) return
+        background = on
+        if (running) { stopBle(); startBle() }
+    }
+
+    private fun backgroundFilters(): List<ScanFilter>? = if (!background) null
+        // Android 12 lets a scan with any filter at all go on, even one that lets everything through.
+        else if (Build.VERSION.SDK_INT < 33) listOf(ScanFilter.Builder().build())
+        else listOf(0x01, 0x03, 0x07, 0x09, 0x16, 0xFF).map { ScanFilter.Builder().setAdvertisingDataType(it).build() }
+
     private fun startBle() {
         if (!running || !bluetoothAllowed()) return
         val a = adapter
@@ -384,7 +402,7 @@ object ScanEngine {
             b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         }
         try {
-            scanner.startScan(null, b.build(), bleCallback)
+            scanner.startScan(backgroundFilters(), b.build(), bleCallback)
             _status.value = _status.value.copy(bluetoothOn = true, bleActive = true)
         } catch (e: Exception) {
             if (!legacyOnly && (e is IllegalArgumentException || e is UnsupportedOperationException)) {

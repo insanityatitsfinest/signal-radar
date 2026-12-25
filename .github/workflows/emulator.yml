@@ -12,8 +12,28 @@ permissions:
 
 jobs:
   emulator:
+    name: emulator (${{ matrix.edition }}, Android ${{ matrix.android }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: standard
+            android: 14
+            api: 34
+            build: assembleStandardDebug assembleStandardDebugAndroidTest
+            script: emulator-test.sh
+          - edition: rooted
+            android: 14
+            api: 34
+            build: assembleRootedDebug assembleRootedDebugAndroidTest
+            script: rooted-test.sh
+          - edition: rooted
+            android: 12
+            api: 31
+            build: assembleRootedDebug assembleRootedDebugAndroidTest
+            script: rooted-test.sh
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -34,22 +54,22 @@ jobs:
         run: |
           python3 -m pip install --quiet pillow "bumble[android]"
           chmod +x gradlew
-          ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
+          ./gradlew ${{ matrix.build }} --stacktrace
 
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash .github/scripts/emulator-test.sh
+          script: bash .github/scripts/${{ matrix.script }}
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: emulator-results
+          name: emulator-results-${{ matrix.edition }}-${{ matrix.android }}
           path: out/

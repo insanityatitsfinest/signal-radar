@@ -48,7 +48,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease --stacktrace 2>&1 | tee build.log
+          ./gradlew testStandardReleaseUnitTest testRootedReleaseUnitTest assembleRelease --stacktrace 2>&1 | tee build.log
           rm -f "$RUNNER_TEMP/release.jks"
 
       # The first releases were signed with a key that was public in this repo. Never ship it again.
@@ -57,11 +57,25 @@ jobs:
         shell: bash
         run: |
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-          CERTS="$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk)"
-          echo "$CERTS"
-          if ! grep -q "SHA-256 digest" <<< "$CERTS" || grep -qi "b5f91465a8b6513ad8ae5c950f3e570d65d7c9a368008a623cf2552ab55b1e0c" <<< "$CERTS"; then
-            echo "::error::This APK isn't signed with the private release key."
-            rm -f app/build/outputs/apk/release/app-release.apk
+          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          for EDITION in standard rooted; do
+            APK="app/build/outputs/apk/$EDITION/release/app-$EDITION-release.apk"
+            CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+            echo "$CERTS"
+            if ! grep -q "SHA-256 digest" <<< "$CERTS" || grep -qi "b5f91465a8b6513ad8ae5c950f3e570d65d7c9a368008a623cf2552ab55b1e0c" <<< "$CERTS"; then
+              echo "::error::This APK isn't signed with the private release key."
+              rm -f app/build/outputs/apk/*/release/*.apk
+              exit 1
+            fi
+          done
+          # Each file must hold the app its name says, and root code must never slip into the standard one.
+          ID() { "$AAPT" dump packagename "$1"; }
+          STANDARD=app/build/outputs/apk/standard/release/app-standard-release.apk
+          ROOTED=app/build/outputs/apk/rooted/release/app-rooted-release.apk
+          ROOT_CODE() { unzip -p "$1" 'classes*.dex' | grep -ac 'root/RootHelper' || true; }
+          if [ "$(ID $STANDARD)" != com.signalradar.app ] || [ "$(ID $ROOTED)" != com.signalradar.app.rooted ] ||
+             [ "$(ROOT_CODE $STANDARD)" != 0 ] || [ "$(ROOT_CODE $ROOTED)" = 0 ]; then
+            echo "::error::The standard and rooted apps are mixed up."
             exit 1
           fi
 
@@ -72,8 +86,8 @@ jobs:
         run: |
           mkdir -p out
           cp build.log out/ 2>/dev/null || true
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk out/SignalRadar.apk
+          if [ -f app/build/outputs/apk/standard/release/app-standard-release.apk ]; then
+            cp app/build/outputs/apk/standard/release/app-standard-release.apk out/SignalRadar.apk
             echo success > out/STATUS
           else
             echo failed > out/STATUS
@@ -97,7 +111,7 @@ jobs:
         run: |
           VERSION="1.$((GITHUB_RUN_NUMBER + 100))"
           APK="SignalRadar-${VERSION}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          cp app/build/outputs/apk/standard/release/app-standard-release.apk "$APK"
           {
             echo "## What's new"
             git log -1 --pretty=%B "${GITHUB_SHA}" | grep -v -E '^(Co-Authored-By|Claude-Session):'
@@ -109,3 +123,25 @@ jobs:
             --notes-file notes.md \
             --target "${GITHUB_SHA}" \
             --latest
+
+      # The rooted app gets a release of its own, never marked Latest, so the Latest release only ever
+      # holds the standard app.
+      - name: Publish the rooted app's release
+        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="1.$((GITHUB_RUN_NUMBER + 100))"
+          APK="SignalRadar-ROOTED-PHONES-ONLY-${VERSION}.apk"
+          cp app/build/outputs/apk/rooted/release/app-rooted-release.apk "$APK"
+          {
+            echo "**For rooted phones only.** If your phone isn't rooted, get the normal app from the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest)."
+            echo
+            echo "Same version as Signal Radar ${VERSION}, plus the root tools. It installs next to the normal app as **Signal Radar Root**."
+          } > rooted-notes.md
+          gh release create "rooted-v${VERSION}" "$APK" \
+            --title "Signal Radar Root ${VERSION} (rooted phones only)" \
+            --notes-file rooted-notes.md \
+            --target "${GITHUB_SHA}" \
+            --prerelease --latest=false

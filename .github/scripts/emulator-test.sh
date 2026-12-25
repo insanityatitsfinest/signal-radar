@@ -15,9 +15,9 @@ GADGET=false
 for i in $(seq 15); do sleep 2; grep -q "GADGET ready" out/gadget.log && GADGET=true && break; done
 echo "pretend gadget running: $GADGET"; [ $GADGET = false ] && tail -5 out/gadget.log
 
-./gradlew connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.gadget=$GADGET > out/connected-tests.log 2>&1
+./gradlew connectedStandardDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.gadget=$GADGET > out/connected-tests.log 2>&1
 TESTS=$?
-echo "connectedDebugAndroidTest exit: $TESTS" | tee out/summary.txt
+echo "connectedStandardDebugAndroidTest exit: $TESTS" | tee out/summary.txt
 grep -E "Tests on|tests completed|FAILED|Finished|BUILD" out/connected-tests.log | tail -15
 cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
 kill $GADGET_PID 2>/dev/null; grep GADGET out/gadget.log | sort | uniq -c
@@ -45,7 +45,7 @@ find app/build/outputs/connected_android_test_additional_output -name '*.png' 2>
   cp "$f" out/; picture "$f" "test-$(basename "$f" .png)"
 done
 
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/standard/debug/app-standard-debug.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT NEARBY_WIFI_DEVICES; do
   adb shell pm grant $PKG android.permission.$p || true
 done

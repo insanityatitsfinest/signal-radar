@@ -9,6 +9,8 @@ enum class Source(val label: String) {
     LAN("Network"),
     ALPR("ALPR map"),
     PINEAPPLE("Pineapple"),
+    /** Heard by the phone itself listening passively. Rooted edition only. */
+    MONITOR("Listening"),
 }
 
 enum class Confidence(val label: String) { LOW("Weak"), MEDIUM("Likely"), HIGH("Strong") }
@@ -99,7 +101,7 @@ data class Device(
             val maxAge = when (source) {
                 Source.ALPR, Source.LAN -> return false
                 Source.WIFI -> 150_000L // Android only allows a Wi-Fi scan about every 30 s
-                Source.PINEAPPLE -> 120_000L
+                Source.PINEAPPLE, Source.MONITOR -> 120_000L
                 Source.BLE, Source.CLASSIC -> 30_000L
             }
             return System.currentTimeMillis() - lastSeen > maxAge
