@@ -108,6 +108,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
                 }
             }
         }
+        item { PeerTool() }
         // ---------- hidden cameras on this Wi-Fi
         item {
             SectionTitle("Hidden camera check — this Wi-Fi")
