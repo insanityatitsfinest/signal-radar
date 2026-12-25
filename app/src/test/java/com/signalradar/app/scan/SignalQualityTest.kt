@@ -45,4 +45,29 @@ class SignalQualityTest {
         assertNull(d.copy(signalAt = 120001L).bearingAtTime(120001L))
         assertEquals(25f, requireNotNull(d.bearingAtTime(2000L)), 0f)
     }
+
+    @Test fun radarFrameReplay() {
+        val cache = com.signalradar.app.ui.RadarLayout()
+        val now = System.currentTimeMillis()
+        val devices = List(120) { i ->
+            Device("d$i", Source.BLE, "", null, null, "", -60, -60f, -60, now, now,
+                1, false, emptyList(), emptyList(), geoBearingDeg = i * 3.0, geoDistanceM = 5.0 + i)
+        }
+        var builds = 0
+        var previous: Any? = null
+        repeat(3600) { frame ->
+            val tick = frame / 30L
+            val uncached = com.signalradar.app.ui.RadarLayout()
+                .frame(devices, 0f, 100.0, 900f, 900f, true, tick)
+            val actual = cache.frame(devices, 0f, 100.0, 900f, 900f, true, tick)
+            assertEquals(120, actual.size)
+            assertEquals(uncached, actual)
+            if (actual !== previous) builds++
+            previous = actual
+        }
+        assertEquals(120, builds)
+        val rotated = cache.frame(devices, 90f, 100.0, 900f, 900f, true, 119L)
+        assertNotEquals(previous, rotated)
+        assertNotEquals(rotated, cache.frame(devices, 90f, 100.0, 720f, 720f, true, 119L))
+    }
 }
