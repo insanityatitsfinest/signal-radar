@@ -23,7 +23,7 @@ object Vendors {
     val ouiCount get() = oui.size
     val companyCount get() = companies.size
 
-    fun load(ctx: Context) {
+    @Synchronized fun load(ctx: Context) {
         if (loaded) return
         oui = readTable(ctx, "oui.txt", oui)
         companies = readTable(ctx, "companies.txt", companies)
@@ -46,6 +46,19 @@ object Vendors {
         } catch (_: Exception) {
         }
         return m
+    }
+
+    data class Entry(val name: String, val code: String, val bluetooth: Boolean) {
+        val displayId get() = if (bluetooth) "0x$code" else code.chunked(2).joinToString(":")
+        val source get() = if (bluetooth) "Bluetooth SIG" else "IEEE MAC"
+    }
+
+    fun directory(ctx: Context): List<Entry> {
+        load(ctx)
+        return buildList<Entry> {
+            for ((id, name) in companies) add(Entry(name, id.toString(16).uppercase().padStart(4,'0'), true))
+            for ((id, name) in oui) add(Entry(name, id.toString(16).uppercase().padStart(6,'0'), false))
+        }.sortedWith(compareBy<Entry,String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.code })
     }
 
     fun macBytes(mac: String): IntArray? {

@@ -181,10 +181,10 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                 }
             }
 
+            item { Explanation(d) }
             item { DeviceReview(d, foreground) }
             item { NameEditor(d, androidx.lifecycle.viewmodel.compose.viewModel()) }
             item { FindPanel(d, now) }
-            item { Explanation(d) }
             item {
                 OutlinedButton(modifier = Modifier.padding(horizontal = 16.dp), onClick = {
                     ScanEngine.trust(if (key in trusted) trusted - key else trusted + key)
