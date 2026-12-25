@@ -73,6 +73,10 @@ object AlprTracker {
 
     fun load(ctx: Context, radiusM: Int) {
         val app = ctx.applicationContext
+        if (app.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            status.value = "Allow precise location before refreshing the online map."
+            return
+        }
         job?.cancel()
         job = scope.launch {
             loading.value = true
@@ -133,7 +137,7 @@ object AlprTracker {
     private suspend fun finish(ctx: Context, list: List<Cam>, from: String, km: String) {
         cams.value = list.sortedBy { distanceTo(it) }
         source.value = from
-        withContext(Dispatchers.IO) { save(ctx, list) }
+        withContext(Dispatchers.IO) { save(ctx, list, location.value, Prefs.radius(ctx)) }
         status.value = if (list.isEmpty()) "No mapped ALPR cameras within $km (source: $from)."
         else "${list.size} mapped ALPR cameras within $km (source: $from)."
         publish()
@@ -150,6 +154,7 @@ object AlprTracker {
         json.optString("remark").takeIf { it.contains("error", true) }?.let { throw IOException(it.take(80)) }
         val els = json.optJSONArray("elements") ?: JSONArray()
         val out = ArrayList<Cam>()
+            var oldest = System.currentTimeMillis()
         for (i in 0 until els.length()) {
             val e = els.getJSONObject(i)
             val c = e.optJSONObject("center")
@@ -164,11 +169,12 @@ object AlprTracker {
 
     // ------------------------------------------------------------------ saved copy
 
-    private fun save(ctx: Context, list: List<Cam>) {
+    private fun save(ctx: Context, list: List<Cam>, center: Location?, radius: Int) {
+        val now = System.currentTimeMillis()
         try {
             val arr = JSONArray()
             list.forEach { c ->
-                arr.put(JSONObject().put("id", c.id).put("lat", c.lat).put("lon", c.lon).put("tags", JSONObject(c.tags)))
+                arr.put(JSONObject().put("savedAt", now).put("id", c.id).put("lat", c.lat).put("lon", c.lon).put("tags", JSONObject(c.tags)))
             }
             // merge with what was saved before so trips to other areas keep working offline
             val f = File(ctx.filesDir, "alpr_saved.json")
@@ -176,12 +182,20 @@ object AlprTracker {
             val seen = list.map { it.id }.toHashSet()
             if (old != null) for (i in 0 until old.length()) {
                 val o = old.getJSONObject(i)
+                if (now - o.optLong("savedAt", 0L) !in 0L..MAX_CACHE_AGE) continue
+                if (center != null) {
+                    val distance = FloatArray(1)
+                    Location.distanceBetween(center.latitude, center.longitude, o.getDouble("lat"), o.getDouble("lon"), distance)
+                    if (distance[0] <= radius) continue
+                }
                 if (o.optLong("id") !in seen && arr.length() < 20_000) arr.put(o)
             }
             f.writeText(JSONObject().put("time", System.currentTimeMillis()).put("cams", arr).toString())
         } catch (_: Exception) {
         }
     }
+
+    private const val MAX_CACHE_AGE = 30L * 86_400_000L
 
     private fun loadSaved(ctx: Context, loc: Location, radiusM: Int): Pair<List<Cam>, String>? {
         return try {
@@ -191,16 +205,19 @@ object AlprTracker {
             val out = ArrayList<Cam>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val stamp = o.optLong("savedAt", 0L)
+                if (System.currentTimeMillis() - stamp !in 0L..MAX_CACHE_AGE) continue
                 val lat = o.getDouble("lat")
                 val lon = o.getDouble("lon")
                 Location.distanceBetween(loc.latitude, loc.longitude, lat, lon, res)
                 if (res[0] > radiusM) continue
+                oldest = minOf(oldest, stamp)
                 val tags = HashMap<String, String>()
                 o.optJSONObject("tags")?.let { t -> t.keys().forEach { k -> tags[k] = t.optString(k) } }
                 out += Cam(o.getLong("id"), lat, lon, tags)
             }
             if (out.isEmpty()) null
-            else out to DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(j.getLong("time")))
+            else out to DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(oldest))
         } catch (_: Exception) {
             null
         }
@@ -295,6 +312,11 @@ object AlprTracker {
         try { ctx.applicationContext.getSystemService(LocationManager::class.java)?.removeUpdates(l) } catch (_: Exception) {}
         listener = null
         tracking.value = false
+    }
+
+    fun pause(ctx: Context) {
+        job?.cancel()
+        stopTracking(ctx)
     }
 
     fun clear(ctx: Context) {
