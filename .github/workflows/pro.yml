@@ -1,0 +1,68 @@
+name: SignalRadar Pro
+on:
+  push:
+    branches: [signalradar-pro]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # The release key comes from the repo's Actions secrets and never touches git.
+      - name: Set up release signing key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "::notice::No signing key here (normal for Dependabot). Building an unsigned APK as a check only."
+          else
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is missing, so this build can't be released."
+            exit 1
+          fi
+
+      - name: Build release APK
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :pro:testReleaseUnitTest :pro:assembleRelease --stacktrace 2>&1 | tee build.log
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      # The first releases were signed with a key that was public in this repo. Never ship it again.
+      - name: Check the signing certificate
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          CERTS="$("$APKSIGNER" verify --print-certs pro/build/outputs/apk/release/pro-release.apk)"
+          echo "$CERTS"
+          if ! grep -q "SHA-256 digest" <<< "$CERTS" || grep -qi "b5f91465a8b6513ad8ae5c950f3e570d65d7c9a368008a623cf2552ab55b1e0c" <<< "$CERTS"; then
+            echo "::error::This APK isn't signed with the private release key."
+            rm -f pro/build/outputs/apk/release/pro-release.apk
+            exit 1
+          fi
+
+      - name: Publish Pro prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="1.$GITHUB_RUN_NUMBER"
+          APK="SignalRadar-Pro-$VERSION.apk"
+          cp pro/build/outputs/apk/release/pro-release.apk "$APK"
+          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Current Wi-Fi history, paired BLE service viewer, USB model detection and local inventory. USB detection does not enable external Wi-Fi drivers."

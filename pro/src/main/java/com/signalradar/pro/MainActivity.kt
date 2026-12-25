@@ -1,0 +1,257 @@
+package com.signalradar.pro
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
+import android.net.*
+import android.net.wifi.WifiInfo
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+private val mint = Color(0xff68edc3)
+private val muted = Color(0xffadc1d7)
+private val navy = Color(0xff081320)
+
+fun channel(mhz:Int) = when(mhz) {
+    2484 -> 14
+    5935 -> 2
+    in 2412..2472 -> (mhz-2407)/5
+    in 5005..5895 -> (mhz-5000)/5
+    in 5955..7115 -> (mhz-5950)/5
+    else -> null
+}
+
+private val profiles = mapOf(
+    "1800" to "Generic access", "1801" to "Generic attribute",
+    "180a" to "Device information", "180d" to "Heart rate",
+    "180f" to "Battery", "1812" to "Human interface",
+    "181a" to "Environmental sensing", "1816" to "Cycling speed and cadence",
+    "1826" to "Fitness machine", "1805" to "Current time"
+)
+
+@Composable private fun Panel(label:String, body:@Composable ColumnScope.()->Unit) {
+    Column(Modifier.fillMaxWidth().background(Color(0xff132436),RoundedCornerShape(20.dp)).padding(18.dp),
+        verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        Text(label,color=mint,fontSize=12.sp,letterSpacing=1.3.sp)
+        body()
+    }
+}
+
+@SuppressLint("MissingPermission")
+class MainActivity: ComponentActivity() {
+    private val prefs by lazy { getSharedPreferences("inventory",0) }
+    private var linked by mutableStateOf(false)
+    private var active by mutableStateOf(false)
+    private var gatt: BluetoothGatt? = null
+    private var detail by mutableStateOf("")
+    private var pending by mutableStateOf(false)
+    private var revision by mutableIntStateOf(0)
+    private val request = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        linked=it
+        if(!it) detail="Allow Nearby devices in App info to view paired devices."
+    }
+    override fun onResume() {
+        super.onResume()
+        linked=checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
+        active=true
+    }
+    override fun onPause() {
+        active=false
+        closeLink()
+        super.onPause()
+    }
+    private fun closeLink() {
+        runCatching { gatt?.close() }
+        gatt=null
+        if(pending) detail="Connection stopped"
+        pending=false
+    }
+    private fun inspect(device:BluetoothDevice) {
+        closeLink()
+        detail="Connecting…"
+        pending=true
+        val callback=object:BluetoothGattCallback(){
+            override fun onConnectionStateChange(g:BluetoothGatt,status:Int,state:Int) {
+                runOnUiThread {
+                    if(gatt===g && (status!=0 || state!=BluetoothProfile.STATE_CONNECTED ||
+                        !runCatching { g.discoverServices() }.getOrDefault(false))) {
+                        closeLink()
+                        detail="Cannot read services. Check power and BLE support."
+                    }
+                }
+            }
+            override fun onServicesDiscovered(g:BluetoothGatt,status:Int) {
+                runOnUiThread {
+                    if(gatt===g) {
+                        val result=if(status==0) g.services.joinToString("\n") {
+                            val id=it.uuid.toString()
+                            val name=if(id.startsWith("0000") && id.endsWith("-0000-1000-8000-00805f9b34fb")) profiles[id.substring(4,8)] else null
+                            name ?: id
+                        } else ""
+                        closeLink()
+                        detail=(device.name ?: "Paired device")+"\n"+result.ifBlank { "No services available" }
+                    }
+                }
+            }
+        }
+        gatt=runCatching { device.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE) }.getOrNull()
+        val current=gatt
+        if(current==null) { closeLink(); detail="Connection unavailable"; return }
+        window.decorView.postDelayed({
+            if(current===gatt) { closeLink(); detail="Connection timed out" }
+        },15000)
+    }
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        setContent {
+            MaterialTheme(colorScheme=darkColorScheme(primary=mint,background=navy,onBackground=Color.White)) {
+                Surface(color=navy,modifier=Modifier.fillMaxSize()) {
+                    Dashboard()
+                }
+            }
+        }
+    }
+    @Composable private fun Dashboard() {
+        var tab by remember { mutableIntStateOf(0) }
+        var samples by remember { mutableStateOf(listOf<Int>()) }
+        var wifi by remember { mutableStateOf<WifiInfo?>(null) }
+        var paired by remember { mutableStateOf(listOf<BluetoothDevice>()) }
+        var usb by remember { mutableStateOf(mapOf<String,String>()) }
+        var event by remember { mutableStateOf("") }
+        var previous by remember { mutableStateOf(setOf<String>()) }
+        LaunchedEffect(active,linked,revision) {
+            if(!active) return@LaunchedEffect
+            val cm=getSystemService(ConnectivityManager::class.java)
+            val manager=getSystemService(UsbManager::class.java)
+            val adapter=getSystemService(BluetoothManager::class.java)?.adapter
+            var last:Network?=null
+            while(true) {
+                val network=cm.activeNetwork
+                if(network!=last) samples=emptyList()
+                last=network
+                wifi=cm.getNetworkCapabilities(network)?.transportInfo as? WifiInfo
+                wifi?.rssi?.takeIf { it in -126..0 }?.let { samples=(samples+it).takeLast(60) }
+                paired=if(linked) runCatching { adapter?.bondedDevices?.sortedBy { it.name }.orEmpty() }.getOrDefault(emptyList()) else emptyList()
+                usb=manager?.deviceList?.values.orEmpty().associate {
+                    val key="%04X:%04X".format(it.vendorId,it.productId)
+                    key to listOfNotNull(it.manufacturerName,it.productName).joinToString(" ").ifBlank { "USB peripheral" }
+                }
+                val present=usb.keys.map { "usb_"+it }.toSet()
+                val lost=(previous-present).filter { prefs.getBoolean(it,false) }
+                if(lost.isNotEmpty()) event="Saved USB model disconnected · "+lost.joinToString { it.removePrefix("usb_") }
+                previous=present
+                delay(2000)
+            }
+        }
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=18.dp),
+            verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Spacer(Modifier.height(6.dp))
+            Text("SignalRadar  PRO",fontSize=27.sp)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("Wi-Fi","Bluetooth","USB","Saved").forEachIndexed { i,s ->
+                    FilterChip(selected=tab==i,onClick={tab=i},label={Text(s,fontSize=12.sp)})
+                }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                if(event.isNotBlank()) Panel("ALERT") {
+                    Text(event)
+                    TextButton(onClick={event=""}) { Text("Dismiss") }
+                }
+                when(tab) {
+                    0 -> {
+                        Panel("CURRENT WI-FI  /  RSSI") {
+                            val info=wifi
+                            if(info==null) Text("No Wi-Fi details on the default network. Check Wi-Fi or VPN settings.")
+                            else {
+                                Text(samples.lastOrNull()?.let { "$it dBm" } ?: "Waiting…",fontSize=38.sp)
+                                Text("${info.frequency} MHz   ·   Channel ${channel(info.frequency) ?: "—"}")
+                                Text("Link speed   ${info.linkSpeed} Mbps",color=muted)
+                            }
+                            OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}) { Text("Wi-Fi settings") }
+                        }
+                        Panel("SIGNAL HISTORY") {
+                            Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+                                for(i in 0..4) drawLine(muted.copy(alpha=.2f),Offset(0f,size.height*i/4),Offset(size.width,size.height*i/4))
+                                fun point(i:Int)=Offset(size.width*i/59,size.height*(-samples[i]-30).coerceIn(0,70)/70)
+                                for(i in 1 until samples.size) drawLine(mint,point(i-1),point(i),3.dp.toPx())
+                                if(samples.isNotEmpty()) drawCircle(mint,4.dp.toPx(),point(samples.lastIndex))
+                            }
+                            Text("−30 to −100 dBm   ·   Last 60 readings",color=muted)
+                        }
+                    }
+                    1 -> {
+                        Panel("PAIRED DEVICES  /  ${paired.size}") {
+                            if(!linked) Button(onClick={request.launch(Manifest.permission.BLUETOOTH_CONNECT)}) { Text("Allow Nearby devices") }
+                            else Text("Select a paired BLE device to list its GATT services. No values are written.",color=muted)
+                            OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}) { Text("Bluetooth settings") }
+                            if(detail.isNotBlank()) Text(detail)
+                        }
+                        if(linked) paired.forEach { device ->
+                            val name=device.name ?: "Paired Bluetooth"
+                            Panel(device.address) {
+                                Text(name,fontSize=20.sp)
+                                Bookmark("bt_"+device.address,name,revision)
+                                if(device.type!=BluetoothDevice.DEVICE_TYPE_CLASSIC)
+                                    OutlinedButton(enabled=!pending,onClick={inspect(device)}) { Text("List services") }
+                            }
+                        }
+                    }
+                    2 -> {
+                        Panel("USB HOST  /  ${usb.size} MODELS") {
+                            Text("Connect your adapter using USB OTG. Detection confirms USB presence only. Wi-Fi support depends on the phone driver.",color=muted)
+                        }
+                        usb.forEach { (id,name) ->
+                            Panel("VID:PID   $id") {
+                                Text(name)
+                                Bookmark("usb_"+id,name,revision)
+                            }
+                        }
+                    }
+                    else -> {
+                        val saved=remember(revision) { prefs.all.filterValues { it==true }.keys.sorted() }
+                        Panel("LOCAL INVENTORY  /  ${saved.size}") {
+                            Text("Save items from Bluetooth or USB. USB alerts appear here while the app is open. Identical USB models share one entry.",color=muted)
+                        }
+                        saved.forEach { id ->
+                            val name=prefs.getString("name_"+id,"").orEmpty()
+                            Panel(id.replace('_',' ')) {
+                                Text(name)
+                                if(id.startsWith("usb_")) Text(if(id in previous) "Attached" else "Detached")
+                                Bookmark(id,name,revision)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+        }
+    }
+    @Composable private fun Bookmark(id:String,name:String,version:Int) {
+        val saved=remember(id,version) { prefs.getBoolean(id,false) }
+        TextButton(onClick={
+            val edit=prefs.edit()
+            if(saved) edit.remove(id).remove("name_"+id)
+            else edit.putBoolean(id,true).putString("name_"+id,name)
+            edit.apply()
+            revision++
+        }) { Text(if(saved) "Remove from saved" else "Save to inventory") }
+    }
+}

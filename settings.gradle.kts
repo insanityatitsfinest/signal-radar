@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SignalRadar"
-include(":app")
+include(":app", ":pro")
