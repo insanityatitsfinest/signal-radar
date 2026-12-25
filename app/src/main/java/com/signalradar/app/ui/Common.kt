@@ -197,5 +197,11 @@ fun InfoCard(title: String, body: String, color: Color = Palette.green, onClick:
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AppColors, content = content)
+    MaterialTheme(colorScheme = AppColors) {
+        androidx.compose.material3.Surface(
+            color = AppColors.background,
+            contentColor = AppColors.onBackground,
+            content = content
+        )
+    }
 }

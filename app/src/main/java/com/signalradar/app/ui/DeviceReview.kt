@@ -101,7 +101,7 @@ fun DeviceReview(d: Device, foreground: Boolean) {
             Text("Visible without pairing or connecting. This is not the full GATT database.")
             if (advertised.isEmpty()) Text("No service IDs in this advertisement. The device may still provide services.")
             else androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(advertised.joinToString("\n"))
+                Text(advertised.joinToString("\n"), color = Palette.text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             }
             val connectable = d.details.firstOrNull { it.first == "Connectable" }?.second
             Text("Connectable · " + (connectable ?: "Unknown") + ". Service availability alone cannot confirm a vulnerability.")
@@ -122,7 +122,14 @@ fun DeviceReview(d: Device, foreground: Boolean) {
             OutlinedButton(enabled = foreground && (loading || connectable != "no"), onClick = { loading = !loading }) {
                 Text(if (loading) "Cancel" else "Connect to paired device for GATT")
             }
-            if (result.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(result) }
+            if (result.isNotBlank()) GattResult(result)
         }
+    }
+}
+
+@Composable
+internal fun GattResult(result: String) {
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(result, color = Palette.text)
     }
 }
