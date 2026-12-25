@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.signalradar.app.data.liveRadio
 import com.signalradar.app.scan.CRUISER_CATEGORY
 import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Device
@@ -147,6 +148,9 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
     var showCruisers by rememberSaveable { mutableStateOf(true) }
     var threatsOnly by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
+    val profile by ScanEngine.profile.collectAsState()
+    val trust by ScanEngine.trusted.collectAsState()
+    var segment by rememberSaveable(profile) { mutableStateOf<String?>(null) }
     val geometry = remember { RadarLayout() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -156,8 +160,16 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         }
     }
 
-    val shown = remember(devices, now, showBle, showBt, showWifi, showAlpr, showPineapple, showCruisers, threatsOnly) {
-        devices.filter { d ->
+    val active = remember(devices, now) { devices.filter { it.liveRadio() } }
+    val groups = remember(active, trust) { active.groupBy {
+        when {
+            it.key in trust -> "Trusted"
+            it.hasThreat(Confidence.MEDIUM) -> "Review"
+            else -> "Other"
+        }
+    } }
+    val shown = remember(devices, now, groups, segment, showBle, showBt, showWifi, showAlpr, showPineapple, showCruisers, threatsOnly) {
+        (segment?.let { groups[it].orEmpty() } ?: devices).filter { d ->
         val isCruiser = d.category == CRUISER_CATEGORY
         val srcOk = when (d.source) {
             Source.BLE -> showBle
@@ -218,7 +230,17 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             )
         }
 
-        SummaryBar(devices, openHistory)
+        SummaryBar(groups, segment, openHistory) { group ->
+            selected = null
+            segment = if (segment == group) null else group
+            if (segment != null) {
+                threatsOnly = false
+                showBle = true
+                showBt = true
+                showWifi = true
+                showCruisers = true
+            }
+        }
         Canvas(
             Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).pointerInput(Unit) {
                 detectTapGestures { tap ->

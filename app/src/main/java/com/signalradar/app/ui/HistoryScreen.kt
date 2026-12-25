@@ -18,27 +18,30 @@ import com.signalradar.app.scan.*
 import kotlinx.coroutines.*
 
 @Composable
-fun SummaryBar(devices: List<Device>, open: () -> Unit) {
+fun SummaryBar(groups: Map<String,List<Device>>, segment: String?, open: () -> Unit, select: (String) -> Unit) {
     val profile by ScanEngine.profile.collectAsState()
-    val trust by ScanEngine.trusted.collectAsState()
-    val radio = devices.filter { it.liveRadio() }
-    val known = radio.count { it.key in trust }
-    val review = radio.count { it.key !in trust && it.hasThreat(Confidence.MEDIUM) }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clickable(onClick = open),
+    val known = groups["Trusted"].orEmpty().size
+    val review = groups["Review"].orEmpty().size
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = Palette.surface2)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1.25f)) {
-                Text(profile, fontWeight = FontWeight.Bold, color = Palette.text)
+            Column(Modifier.weight(1.25f).clickable(onClick = open).padding(vertical = 6.dp)) {
+                Text(profile, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, color = Palette.text)
                 Text("History ›", color = Palette.green, fontSize = 12.sp)
             }
-            listOf(Triple("Trusted", known, Palette.green), Triple("Other", radio.size - known - review, Palette.ble),
+            listOf(Triple("Trusted", known, Palette.green), Triple("Other", groups["Other"].orEmpty().size, Palette.ble),
                 Triple("Review", review, Palette.amber)).forEach { (label, number, tint) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f)
+                    .background(if (segment == label) tint.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
+                        androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .clickable { select(label) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(number.toString(), color = tint, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(label, fontSize = 11.sp, color = Palette.muted)
                 }
             }
         }
+        Text(if (segment == null) "Live Bluetooth and Wi-Fi · Tap a count to filter" else "Showing $segment · Tap again to clear",
+            color = Palette.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
     }
 }
 
@@ -69,6 +72,9 @@ fun HistoryScreen(vm: JournalModel, devices: List<Device>) {
     val busy by vm.busy.collectAsState()
     val trust by ScanEngine.trusted.collectAsState()
     val saved = visits.second.takeIf { visits.first == profile }.orEmpty()
+    var add by remember { mutableStateOf(false) }
+    var newProfile by remember { mutableStateOf("") }
+    var deleteProfile by remember(profile) { mutableStateOf(false) }
     var title by rememberSaveable(profile) { mutableStateOf("") }
     var selected by rememberSaveable(profile) { mutableLongStateOf(0L) }
     var baseline by rememberSaveable(profile) { mutableLongStateOf(0L) }
@@ -91,8 +97,12 @@ fun HistoryScreen(vm: JournalModel, devices: List<Device>) {
             Text("Scan history", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 Prefs.profiles.forEach { p ->
-                    FilterChip(profile == p, { ScanEngine.switchProfile(p) }, label = { Text(p) })
+                    FilterChip(profile == p, { ScanEngine.switchProfile(p) }, label = { Text(p) }, enabled = !busy)
                 }
+                TextButton(enabled = !busy, onClick = { add = true; newProfile = "" }) { Text("+ Profile") }
+            }
+            if (profile !in Prefs.builtIn) TextButton(enabled = !busy, onClick = { deleteProfile = true }) {
+                Text("Delete custom profile", color = Palette.red)
             }
             Text("Names, trusted IDs and scans are separate for each profile. Only Save scan records fresh Bluetooth and Wi-Fi readings. Saved scans expire after 30 days.", color = Palette.muted, fontSize = 13.sp)
             OutlinedTextField(title, { title = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Optional scan name") }, singleLine = true)
@@ -133,6 +143,19 @@ fun HistoryScreen(vm: JournalModel, devices: List<Device>) {
             }
         }
     }
+    if (add) {
+        val name = newProfile.trim()
+        val valid = name.isNotEmpty() && Prefs.profiles.none { it.equals(name, true) }
+        AlertDialog(onDismissRequest = { add = false }, title = { Text("Add profile") },
+            text = { OutlinedTextField(newProfile, { newProfile = it.take(24) }, singleLine = true,
+                label = { Text("Unique name") }, isError = name.isNotEmpty() && !valid) },
+            confirmButton = { TextButton(enabled = valid && !busy, onClick = { vm.addProfile(name); add = false }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { add = false }) { Text("Cancel") } })
+    }
+    if (deleteProfile) AlertDialog(onDismissRequest = { deleteProfile = false },
+        title = { Text("Delete $profile?") }, text = { Text("This removes its names, trusted IDs and saved scans permanently.") },
+        confirmButton = { TextButton(enabled = !busy, onClick = { vm.deleteProfile(profile); deleteProfile = false }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { deleteProfile = false }) { Text("Cancel") } })
     confirm?.let { id ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text(if (id == 0L) "Clear $profile history?" else "Delete this scan?") },
             text = { Text("This cannot be undone. Exported files are kept.") },

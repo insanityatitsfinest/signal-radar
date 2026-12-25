@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.*
 import com.signalradar.app.scan.*
+import com.signalradar.app.net.Prefs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.security.MessageDigest
@@ -36,6 +37,11 @@ abstract class JournalDao {
     @Insert abstract suspend fun insertRows(rows: List<Reading>)
     @Query("DELETE FROM Visit WHERE id=:id") abstract suspend fun delete(id: Long)
     @Query("DELETE FROM Visit WHERE profile=:profile") abstract suspend fun clear(profile: String)
+    @Query("DELETE FROM Nickname WHERE profile=:profile") abstract suspend fun clearNames(profile: String)
+    @Transaction open suspend fun removeProfile(profile: String) {
+        clear(profile)
+        clearNames(profile)
+    }
     @Query("DELETE FROM Visit WHERE saved < :cutoff") abstract suspend fun prune(cutoff: Long)
 
     @Transaction
@@ -131,6 +137,18 @@ class JournalModel(app: Application) : AndroidViewModel(app) {
     suspend fun compare(old: Visit?, new: Visit): List<Change> = withContext(Dispatchers.IO) {
         require(old == null || old.profile == new.profile)
         compareScans(old?.let { dao.rows(it.id) }, dao.rows(new.id))
+    }
+    fun addProfile(name: String) = update {
+        Prefs.addProfile(getApplication(), name)
+        ScanEngine.switchProfile(name)
+        message.value = null
+    }
+    fun deleteProfile(p: String) = update {
+        require(p !in Prefs.builtIn)
+        dao.removeProfile(p)
+        if (profile.value == p) ScanEngine.switchProfile("Home")
+        Prefs.removeProfile(getApplication(), p)
+        message.value = null
     }
     fun remove(id: Long) = update { dao.delete(id) }
     fun clear(p: String) = update { dao.clear(p) }

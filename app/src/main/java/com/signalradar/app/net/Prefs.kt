@@ -19,7 +19,18 @@ private val Context.settings by preferencesDataStore(
 /** One ordered writer. Synchronous scanner callbacks read an immutable in-memory snapshot. */
 object Prefs {
     val RADII = listOf(1000, 3000, 10000, 25000)
-    val profiles = listOf("Home", "Work", "Vehicle")
+    val builtIn = listOf("Home", "Work", "Vehicle")
+    private val extra = stringSetPreferencesKey("custom_profiles")
+    val profiles: List<String> get() = builtIn + get(extra, emptySet()).sorted()
+    fun addProfile(ctx: Context, label: String) {
+        require(label.isNotBlank() && label.length <= 24 && profiles.none { it.equals(label, true) })
+        set(ctx, extra, get(extra, emptySet()) + label)
+    }
+    fun removeProfile(ctx: Context, label: String) {
+        require(label !in builtIn)
+        set(ctx, stringSetPreferencesKey("trusted_" + label), emptySet())
+        set(ctx, extra, get(extra, emptySet()) - label)
+    }
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val writes = kotlinx.coroutines.channels.Channel<suspend () -> Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
