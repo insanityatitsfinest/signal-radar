@@ -97,7 +97,7 @@ private fun hashAngle(key: String): Float = ((key.hashCode().toLong() and 0xFFFF
 private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float, cy: Float, radius: Float): List<Blip> =
     list.mapNotNull { d ->
         val dist = d.freshDistanceM ?: return@mapNotNull null
-        val trueBearing = d.geoBearingDeg?.toFloat() ?: d.estBearingDeg
+        val trueBearing = d.geoBearingDeg?.toFloat() ?: d.bearingAtTime(System.currentTimeMillis())
         val angle = if (trueBearing != null) trueBearing - heading else hashAngle(d.key)
         val frac = radiusFrac(dist, range)
         val r = radius * frac.coerceAtMost(1f)
@@ -279,6 +279,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                         Text(listOfNotNull(sel.vendor?.let { shortVendor(it) }, sel.category).joinToString(" · "), fontSize = 12.sp, color = Palette.muted)
                         Text(
                             listOfNotNull(
+                                when {
+                                    sel.geoBearingDeg != null -> "Mapped"
+                                    sel.bearingAtTime(now) != null -> "Estimated direction"
+                                    else -> "Direction unknown"
+                                },
                                 sel.rssi?.let { "$it dBm" },
                                 if (sel.isStale) "not heard lately" else Rssi.formatRange(sel.freshDistanceM, sel.distanceIsMeasured),
                             ).joinToString(" · "),
@@ -329,9 +334,8 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
         Text(
             "Distance comes from signal strength, so it's shown as a range: walls and bodies change it a lot. " +
                 "Pick Indoors or Outdoors to match where you are, and use \"I'm 1 m away\" on a device's page to " +
-                "calibrate it. Dots fade once a device hasn't been heard for a while. Filled dots with a ring " +
-                "have a real direction — mapped ALPR cameras, or devices you've done a 360° sweep on. Other dots are " +
-                "placed at a fixed spot around the ring. Hold the phone flat, top pointing ahead.",
+                "calibrate it. Hollow dots show range only. Their angle is arbitrary. " +
+                "White rings mark map bearings and yellow rings mark temporary sweep estimates.",
             fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(16.dp),
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
@@ -347,9 +351,9 @@ private fun DrawScope.drawBlip(b: Blip, color: Color, r: Float, alpha: Float, gl
     if (threat) drawCircle(color.copy(alpha = 0.35f * pulse), r * 2.4f, b.pos)
     if (b.directional) {
         drawCircle(color.copy(alpha = a), r, b.pos)
-        drawCircle(Color.White.copy(alpha = a * 0.8f), r + 4f, b.pos, style = Stroke(2f))
+        drawCircle((if (b.d.geoBearingDeg != null) Color.White else Palette.amber).copy(alpha = a * 0.8f), r + 4f, b.pos, style = Stroke(2f))
     } else {
-        drawCircle(color.copy(alpha = a * 0.85f), r, b.pos)
+        drawCircle(color.copy(alpha = a * 0.85f), r, b.pos, style = Stroke(3f))
     }
     if (b.beyond) drawCircle(color.copy(alpha = a), r + 8f, b.pos, style = Stroke(2f))
     if (selected) drawCircle(Color.White, r + 10f, b.pos, style = Stroke(3f))
