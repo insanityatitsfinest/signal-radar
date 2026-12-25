@@ -51,7 +51,21 @@ object ScanEngine {
     private val devices = HashMap<String, Device>()
     private val history = HashMap<String, ArrayDeque<Int>>()
     private val wifiResults = HashMap<String, WifiScanResult>()
-    private val alerted = HashSet<String>()
+    private val alerted = HashMap<String, Long>()
+    private val recentTimes = HashMap<String, ArrayDeque<Long>>()
+    val trusted = MutableStateFlow<Set<String>>(emptySet())
+    val cooldown = MutableStateFlow(10)
+    fun trust(keys: Set<String>) {
+        trusted.value = keys
+        Prefs.setTrusted(app, keys)
+    }
+
+    private fun allowed(permission: String) =
+        app.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun bluetoothAllowed() = allowed(android.Manifest.permission.BLUETOOTH_SCAN) &&
+        allowed(android.Manifest.permission.BLUETOOTH_CONNECT)
+    private fun wifiAllowed() = allowed(android.Manifest.permission.ACCESS_FINE_LOCATION)
 
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     val devicesFlow: StateFlow<List<Device>> = _devices
@@ -74,6 +88,9 @@ object ScanEngine {
     fun init(ctx: Context) {
         if (::app.isInitialized) return
         app = ctx.applicationContext
+        Prefs.forgetPassword(app)
+        trusted.value = Prefs.trusted(app)
+        cooldown.value = Prefs.cooldown(app)
         Prefs.indoors(app).let { Rssi.indoors = it; indoors.value = it }
         synchronized(lock) { calibration.putAll(Prefs.calibrations(app)) }
         scope.launch(Dispatchers.IO) { Vendors.load(app) }
@@ -144,6 +161,7 @@ object ScanEngine {
         synchronized(lock) {
             devices.entries.removeAll { it.value.source != Source.ALPR }
             history.clear()
+            recentTimes.clear()
             wifiResults.clear()
             alerted.clear()
         }
@@ -171,7 +189,7 @@ object ScanEngine {
     fun wifiScanResult(key: String): WifiScanResult? = synchronized(lock) { wifiResults[key] }
 
     fun setEstBearing(key: String, deg: Float?) = synchronized(lock) {
-        devices[key]?.let { devices[key] = it.copy(estBearingDeg = deg) }
+        devices[key]?.let { devices[key] = it.copy(estBearingDeg = deg, bearingAt = System.currentTimeMillis()) }
     }
 
     fun setRtt(key: String, meters: Double) = synchronized(lock) {
@@ -193,7 +211,9 @@ object ScanEngine {
         val v = synchronized(lock) {
             val d = devices[key] ?: return null
             if (System.currentTimeMillis() - d.lastSeen > 10_000) return null
-            val recent = history[key]?.toList()?.takeLast(8) ?: return null
+            val now = System.currentTimeMillis()
+            val count = recentTimes[key]?.takeLastWhile { now - it in 0L..10_000L }?.size ?: return null
+            val recent = history[key]?.takeLast(count) ?: return null
             if (recent.size < 3) return null
             val m = recent.sorted()[recent.size / 2]
             calibration[key] = m
@@ -227,14 +247,27 @@ object ScanEngine {
     private fun publish() {
         val now = System.currentTimeMillis()
         val snap = synchronized(lock) {
-            devices.entries.removeAll { it.value.source != Source.ALPR && it.value.source != Source.LAN && now - it.value.lastSeen > 30 * 60_000L }
+            devices.entries.removeAll { (key, d) ->
+                val expired = d.source != Source.ALPR && d.source != Source.LAN && now - d.lastSeen > 30 * 60_000L
+                if (expired) {
+                    history.remove(key)
+                    recentTimes.remove(key)
+                    wifiResults.remove(key)
+                    alerted.remove(key)
+                }
+                expired
+            }
             devices.values.toList()
         }
         _devices.value = snap.sortedWith(compareByDescending<Device> { it.smoothRssi ?: -999f }.thenBy { it.geoDistanceM ?: 1e9 })
     }
 
     private fun checkAlert(d: Device) {
-        if (d.hasThreat(Confidence.MEDIUM) && alerted.add(d.key)) _newThreat.tryEmit(d)
+        if (!d.hasThreat(Confidence.MEDIUM) || d.key in trusted.value || d.isStale) return
+        val now = SystemClock.elapsedRealtime()
+        val previous = alerted[d.key]
+        if (previous != null && now - previous < cooldown.value * 60_000L) return
+        if (_newThreat.tryEmit(d)) alerted[d.key] = now
     }
 
     /** Must be called with [lock] held. */
@@ -243,6 +276,9 @@ object ScanEngine {
         calibration[d.key]?.let { d = d.copy(measuredPower = it, calibrated = true) }
         if (rssi != null) {
             val h = history.getOrPut(d.key) { ArrayDeque() }
+            val times = recentTimes.getOrPut(d.key) { ArrayDeque() }
+            times.addLast(d.lastSeen)
+            if (times.size > 8) times.removeFirst()
             h.addLast(rssi)
             while (h.size > 300) h.removeFirst()
             // Median of the last 5 readings drops one-off spikes (a reflection, a body in the way),
@@ -253,12 +289,12 @@ object ScanEngine {
             val s = if (prev == null) med else prev + 0.35f * (med - prev)
             d = d.copy(rssi = rssi, smoothRssi = s)
         } else if (old != null) {
-            d = d.copy(rssi = old.rssi, smoothRssi = old.smoothRssi)
+            d = d.copy(signalAt = old.signalAt, rssi = old.rssi, smoothRssi = old.smoothRssi)
         }
         if (old != null) {
             d = d.copy(
                 firstSeen = old.firstSeen, seenCount = old.seenCount + 1,
-                rttMeters = old.rttMeters, rttAt = old.rttAt, estBearingDeg = old.estBearingDeg,
+                rttMeters = old.rttMeters, rttAt = old.rttAt, estBearingDeg = old.bearingAtTime(System.currentTimeMillis()), bearingAt = old.bearingAt,
             )
         }
         devices[d.key] = d
@@ -276,6 +312,7 @@ object ScanEngine {
     }
 
     private fun startBle() {
+        if (!running || !bluetoothAllowed()) return
         val a = adapter
         if (a == null || !a.isEnabled) {
             _status.value = _status.value.copy(bluetoothOn = false, bleActive = false)
@@ -551,6 +588,7 @@ object ScanEngine {
     // ---------------------------------------------------------------- Classic Bluetooth
 
     private fun startDiscovery() {
+        if (!running || !bluetoothAllowed()) return
         val a = adapter ?: return
         if (!a.isEnabled) return
         try {
@@ -567,6 +605,7 @@ object ScanEngine {
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            if (!running || !bluetoothAllowed()) return
             when (i.action) {
                 BluetoothDevice.ACTION_FOUND -> {
                     val dev = IntentCompat.getParcelableExtra(i, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
@@ -664,6 +703,7 @@ object ScanEngine {
 
     @Suppress("DEPRECATION")
     fun requestWifiScan() {
+        if (!running || !wifiAllowed()) return
         val w = wifi ?: return
         val ok = try { w.startScan() } catch (_: Exception) { false }
         val s = _status.value
@@ -677,6 +717,7 @@ object ScanEngine {
     }
 
     private fun readWifi() {
+        if (!running || !wifiAllowed()) return
         val list = try { wifi?.scanResults ?: emptyList() } catch (_: SecurityException) { emptyList() }
         val now = System.currentTimeMillis()
         val bootUs = SystemClock.elapsedRealtime() * 1000
