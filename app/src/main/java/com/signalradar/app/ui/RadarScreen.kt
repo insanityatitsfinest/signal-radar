@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.signalradar.app.data.liveRadio
 import com.signalradar.app.scan.CRUISER_CATEGORY
 import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Device
@@ -87,7 +88,7 @@ private fun autoRange(list: List<Device>): Double {
     return RANGES.firstOrNull { it >= p80 } ?: RANGES.last()
 }
 
-private data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, val directional: Boolean)
+internal data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, val directional: Boolean)
 
 /** Log scale so devices at 1 m and 40 m both stay readable. */
 private fun radiusFrac(dist: Double, range: Double) = (ln(1 + dist) / ln(1 + range)).toFloat()
@@ -97,7 +98,7 @@ private fun hashAngle(key: String): Float = ((key.hashCode().toLong() and 0xFFFF
 private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float, cy: Float, radius: Float): List<Blip> =
     list.mapNotNull { d ->
         val dist = d.freshDistanceM ?: return@mapNotNull null
-        val trueBearing = d.geoBearingDeg?.toFloat() ?: d.estBearingDeg
+        val trueBearing = d.geoBearingDeg?.toFloat() ?: d.bearingAtTime(System.currentTimeMillis())
         val angle = if (trueBearing != null) trueBearing - heading else hashAngle(d.key)
         val frac = radiusFrac(dist, range)
         val r = radius * frac.coerceAtMost(1f)
@@ -105,8 +106,36 @@ private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float,
         Blip(d, Offset(cx + r * sin(rad).toFloat(), cy - r * cos(rad).toFloat()), frac > 1f, trueBearing != null)
     }
 
+/** A frame only changes geometry on a new snapshot, bearing, size, range or age tick. */
+internal class RadarLayout {
+    private var previous: List<Device>? = null
+    private var angle = 0f
+    private var scale = 0.0
+    private var width = 0f
+    private var height = 0f
+    private var indoor = false
+    private var tick = -1L
+    private var result = emptyList<Blip>()
+
+    fun frame(list: List<Device>, heading: Float, range: Double, w: Float, h: Float,
+              indoors: Boolean, halfSecond: Long): List<Blip> {
+        if (list === previous && angle == heading && scale == range && width == w &&
+            height == h && indoor == indoors && tick == halfSecond) return result
+        previous = list
+        angle = heading
+        scale = range
+        width = w
+        height = h
+        indoor = indoors
+        tick = halfSecond
+        result = layout(list, heading, range, w / 2, h / 2, minOf(w, h) / 2f - 24f)
+            .sortedBy { it.d.hasThreat(Confidence.MEDIUM) }
+        return result
+    }
+}
+
 @Composable
-fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
+fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
     val indoors by ScanEngine.indoors.collectAsState()
@@ -119,9 +148,28 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     var showCruisers by rememberSaveable { mutableStateOf(true) }
     var threatsOnly by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
-    val now = System.currentTimeMillis()
+    val profile by ScanEngine.profile.collectAsState()
+    val trust by ScanEngine.trusted.collectAsState()
+    var segment by rememberSaveable(profile) { mutableStateOf<String?>(null) }
+    val geometry = remember { RadarLayout() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            now = System.currentTimeMillis()
+        }
+    }
 
-    val shown = devices.filter { d ->
+    val active = remember(devices, now) { devices.filter { it.liveRadio() } }
+    val groups = remember(active, trust) { active.groupBy {
+        when {
+            it.key in trust -> "Trusted"
+            it.hasThreat(Confidence.MEDIUM) -> "Review"
+            else -> "Other"
+        }
+    } }
+    val shown = remember(devices, now, groups, segment, showBle, showBt, showWifi, showAlpr, showPineapple, showCruisers, threatsOnly) {
+        (segment?.let { groups[it].orEmpty() } ?: devices).filter { d ->
         val isCruiser = d.category == CRUISER_CATEGORY
         val srcOk = when (d.source) {
             Source.BLE -> showBle
@@ -135,10 +183,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
         val cruiserOk = !isCruiser || showCruisers
         srcOk && fresh && cruiserOk && (!threatsOnly || d.hasThreat(Confidence.MEDIUM) || isCruiser)
     }.sortedByDescending { if (it.category == CRUISER_CATEGORY) 1000f else (it.smoothRssi ?: -50f) }.take(120)
+    }
 
     // Auto range only grows right away; it shrinks once things are well inside, so the rings don't flicker.
     var autoR by rememberSaveable { mutableStateOf(25.0) }
-    val target = autoRange(shown)
+    val target = remember(shown, indoors, now) { autoRange(shown) }
     LaunchedEffect(target) {
         if (target > autoR || target * 2.5 < autoR) autoR = target
     }
@@ -181,6 +230,17 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
             )
         }
 
+        SummaryBar(groups, segment, openHistory) { group ->
+            selected = null
+            segment = if (segment == group) null else group
+            if (segment != null) {
+                threatsOnly = false
+                showBle = true
+                showBt = true
+                showWifi = true
+                showCruisers = true
+            }
+        }
         Canvas(
             Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).pointerInput(Unit) {
                 detectTapGestures { tap ->
@@ -235,10 +295,10 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                 "N", cx + (radius + 2f) * sin(nRad).toFloat(), cy - (radius + 2f) * cos(nRad).toFloat() + 12f, northPaint
             )
 
-            val blips = layout(shown, heading, range, cx, cy, radius)
+            val blips = geometry.frame(shown, heading, range, size.width, size.height, indoors, now / 500L)
             // brightness boost when the sweep passes over a blip
             var labels = 0
-            for (b in blips.sortedBy { it.d.hasThreat(Confidence.MEDIUM) }) {
+            for (b in blips) {
                 val d = b.d
                 val isCruiser = d.category == CRUISER_CATEGORY
                 val threat = d.topFlag?.takeIf { it.confidence != Confidence.LOW }
@@ -279,6 +339,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                         Text(listOfNotNull(sel.vendor?.let { shortVendor(it) }, sel.category).joinToString(" · "), fontSize = 12.sp, color = Palette.muted)
                         Text(
                             listOfNotNull(
+                                when {
+                                    sel.geoBearingDeg != null -> "Mapped"
+                                    sel.bearingAtTime(now) != null -> "Estimated direction"
+                                    else -> "Direction unknown"
+                                },
                                 sel.rssi?.let { "$it dBm" },
                                 if (sel.isStale) "not heard lately" else Rssi.formatRange(sel.freshDistanceM, sel.distanceIsMeasured),
                             ).joinToString(" · "),
@@ -329,9 +394,8 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
         Text(
             "Distance comes from signal strength, so it's shown as a range: walls and bodies change it a lot. " +
                 "Pick Indoors or Outdoors to match where you are, and use \"I'm 1 m away\" on a device's page to " +
-                "calibrate it. Dots fade once a device hasn't been heard for a while. Filled dots with a ring " +
-                "have a real direction — mapped ALPR cameras, or devices you've done a 360° sweep on. Other dots are " +
-                "placed at a fixed spot around the ring. Hold the phone flat, top pointing ahead.",
+                "calibrate it. Hollow dots show range only. Their angle is arbitrary. " +
+                "White rings mark map bearings and yellow rings mark temporary sweep estimates.",
             fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(16.dp),
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
@@ -347,9 +411,9 @@ private fun DrawScope.drawBlip(b: Blip, color: Color, r: Float, alpha: Float, gl
     if (threat) drawCircle(color.copy(alpha = 0.35f * pulse), r * 2.4f, b.pos)
     if (b.directional) {
         drawCircle(color.copy(alpha = a), r, b.pos)
-        drawCircle(Color.White.copy(alpha = a * 0.8f), r + 4f, b.pos, style = Stroke(2f))
+        drawCircle((if (b.d.geoBearingDeg != null) Color.White else Palette.amber).copy(alpha = a * 0.8f), r + 4f, b.pos, style = Stroke(2f))
     } else {
-        drawCircle(color.copy(alpha = a * 0.85f), r, b.pos)
+        drawCircle(color.copy(alpha = a * 0.85f), r, b.pos, style = Stroke(3f))
     }
     if (b.beyond) drawCircle(color.copy(alpha = a), r + 8f, b.pos, style = Stroke(2f))
     if (selected) drawCircle(Color.White, r + 10f, b.pos, style = Stroke(3f))

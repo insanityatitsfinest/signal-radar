@@ -12,8 +12,8 @@ Every push builds a new numbered release; new versions install over 1.74 and new
 - **Radar** – live blips for BLE, classic Bluetooth and Wi-Fi devices. Distance comes from signal strength
   (Wi-Fi RTT when the access point supports it), shown as a range like "2–5 m" because walls and bodies move it
   a lot. Pick *Indoors* or *Outdoors* to match where you are, and tap *I'm 1 m away* on a device's page to
-  calibrate it. *Auto* range fits the rings to what's nearby. Direction is real for mapped ALPR cameras and for
-  any device you do a 360° sweep on; the radar rotates with your compass.
+  calibrate it. *Auto* range fits the rings to what's nearby. Map bearings use coordinates. A sweep gives a temporary estimate only when recent readings have a distinct peak.
+  Hollow dots indicate unknown direction. Tap a count to filter live Bluetooth and Wi-Fi devices.
 - **Devices** – everything seen, with manufacturer (IEEE MAC registry, Bluetooth SIG company IDs, Wi-Fi WPS
   manufacturer/model), category, RSSI, estimated distance, raw advertising data.
 - **Find** – big live RSSI, warmer/colder, Geiger-style beeper, direction sweep, Wi-Fi RTT ranging.
@@ -33,6 +33,20 @@ Every push builds a new numbered release; new versions install over 1.74 and new
   - *ALPR map*: license-plate cameras mapped by DeFlock / OpenStreetMap near you, shown on the radar with live
     distance and bearing.
   - *Lens finder*: flashlight + glint filter camera view; front camera for IR LEDs.
+
+## Profiles, saved scans and reports
+
+1. Open History and select Home, Work or Vehicle, or create a profile. Device names and trusted IDs belong to that profile. Open a device to name it or mute its alerts. A rotating address can break the association.
+2. Use Save scan to record the current fresh Bluetooth and Wi-Fi observations. Recording is manual. The local Room database keeps snapshots for 30 days and cleans them up at startup and hourly while open. Delete individual scans or clear a profile in History.
+3. Select a scan and an earlier baseline in that profile. New, present and missing compare identifiers only. A change in dB compares two readings. It cannot prove movement or identity.
+4. Save PDF or CSV through the Android document picker. Reports omit raw addresses, coordinates and advertised names. Profile names, custom labels, times and titles are included. Select a local destination to keep them on the phone. Exported files survive app deletion and history expiry.
+
+Existing trusted IDs move to Home. Settings use DataStore. Scans, comparisons and aliases use Room and a ViewModel. Raw scan state stays in the scanner. The map is opt-in and sends precise coordinates to external providers when refreshed.
+
+## Optional hardware
+
+- From device details, tap Explain on device. Gemini Nano runs only where ML Kit reports it available. A model download requires a separate tap. Only fixed categories, signal bands and rule labels go into the prompt. The evidence summary works without a model.
+- In Tools, enable UWB on two compatible Android 14+ devices supporting provisioned unicast. Choose Host on one and Join on the other. Type the host code on the joining phone and the joining address on the host. Keep both screens open, start Join first, then Host. Do not share pairing details publicly. Stop or leave the screen to end the session. This cannot range arbitrary Wi-Fi or Bluetooth devices.
 
 ## Limits (phone hardware)
 - Phones can't put Wi-Fi in monitor mode, so they can't see Wi-Fi *clients* or probe requests — only access points

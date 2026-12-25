@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.LocationOn
@@ -64,6 +65,8 @@ import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Heading
 import com.signalradar.app.scan.ScanEngine
 import kotlinx.coroutines.delay
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -77,10 +80,15 @@ class MainActivity : ComponentActivity() {
 
     private var granted by mutableStateOf(false)
     private var started = false
+    private var ready by mutableStateOf(false)
+    private var loadError by mutableStateOf(false)
+    private var limited by mutableStateOf(false)
 
     private val launcher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refresh()
-        if (granted && !started) startScanning()
+        limited = true
+        if (started) ScanEngine.stop()
+        startScanning()
     }
 
     private fun refresh() {
@@ -90,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private fun startScanning() {
         started = true
         ScanEngine.start()
+        if (AlprTracker.cams.value.isNotEmpty()) AlprTracker.startTracking(this)
         // Pull the ALPR camera map on open (fine-location granted) unless the user turned it off.
         // Only when we don't already have it, so returning from another app keeps the loaded list.
         if (Prefs.autoLoadAlpr(this) &&
@@ -103,34 +112,43 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        ScanEngine.init(this)
+        lifecycleScope.launch {
+            try {
+                Prefs.prepare(applicationContext)
+                ScanEngine.init(applicationContext)
+                ready = true
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && (granted || limited) && !started) startScanning()
+            } catch (e: java.io.IOException) { loadError = true }
+        }
         refresh()
         setContent {
             AppTheme {
-                if (granted) AppRoot() else PermissionScreen { launcher.launch(perms) }
+                if (loadError) Button(onClick = { recreate() }) { Text("Could not read settings. Retry") }
+                else if (!ready) Text("Opening Signal Radar…", modifier = Modifier.padding(32.dp))
+                else if (granted || limited) AppRoot(granted) { launcher.launch(perms) }
+                else PermissionScreen({ launcher.launch(perms) }, { limited = true; startScanning() })
             }
         }
-        if (!granted) launcher.launch(perms)
     }
 
     override fun onStart() {
         super.onStart()
         refresh()
         Heading.start(this)
-        if (granted) startScanning()
+        if (ready && (granted || limited) && !started) startScanning()
     }
 
     override fun onStop() {
         super.onStop()
         Heading.stop()
+        AlprTracker.pause(this)
         ScanEngine.stop()
         started = false
     }
 }
 
 @Composable
-private fun PermissionScreen(onRequest: () -> Unit) {
+private fun PermissionScreen(onRequest: () -> Unit, onSkip: () -> Unit) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(28.dp),
         verticalArrangement = Arrangement.Center,
@@ -140,10 +158,11 @@ private fun PermissionScreen(onRequest: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text(
             "To find Bluetooth and Wi-Fi devices around you, Android requires the Nearby devices and " +
-                "Location permissions. Nothing leaves your phone — scans stay on the device.",
+                "Location permissions. The optional online map shares precise coordinates with external map servers. It starts off.",
             textAlign = TextAlign.Center, color = Palette.text,
         )
         Spacer(Modifier.height(20.dp))
+        Button(onClick = onSkip) { Text("Continue with available features") }
         Button(onClick = onRequest) { Text("Grant permissions") }
         Spacer(Modifier.height(12.dp))
         Text(
@@ -153,15 +172,24 @@ private fun PermissionScreen(onRequest: () -> Unit) {
     }
 }
 
-private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools") }
+private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools"), HISTORY("History") }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lensOpen by rememberSaveable { mutableStateOf(false) }
-    val devices by ScanEngine.devicesFlow.collectAsState()
+    val journal: com.signalradar.app.data.JournalModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val source by ScanEngine.devicesFlow.collectAsState()
+    val profile by journal.profile.collectAsState()
+    val names by journal.names.collectAsState()
+    val devices = remember(source, profile, names) {
+        if (profile != names.first || names.second.isEmpty()) source
+        else source.map { d -> names.second[d.key]?.let { label ->
+            d.copy(name = label, details = listOf("Original name" to d.displayName) + d.details)
+        } ?: d }
+    }
     val status by ScanEngine.status.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
@@ -217,6 +245,7 @@ private fun AppRoot() {
                                 Tab.THREATS -> BadgedBox(badge = { if (threatCount > 0) Badge { Text("$threatCount") } }) {
                                     Icon(Icons.Default.Warning, null)
                                 }
+                                Tab.HISTORY -> Icon(Icons.Default.DateRange, null)
                                 Tab.TOOLS -> Icon(Icons.Default.Build, null)
                             }
                         },
@@ -229,6 +258,8 @@ private fun AppRoot() {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                if (Prefs.failed.collectAsState().value) Text("Settings could not be saved. Check available storage.", color = Palette.amber)
+                if (!fullAccess) InfoCard("Limited access", "Tap to enable missing Bluetooth or Wi-Fi permissions.", Palette.amber, onClick = request)
                 val warn = when {
                     !status.bluetoothOn -> "Bluetooth is off — turn it on to scan Bluetooth devices." to Settings.ACTION_BLUETOOTH_SETTINGS
                     !locationOn -> "Location is off — Android hides Wi-Fi and Bluetooth scan results until it's on." to Settings.ACTION_LOCATION_SOURCE_SETTINGS
@@ -242,7 +273,8 @@ private fun AppRoot() {
                 }
                 Box(Modifier.weight(1f)) {
                     when (Tab.entries[tab]) {
-                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it })
+                        Tab.HISTORY -> HistoryScreen(journal, devices)
+                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal })
                         Tab.DEVICES -> DevicesScreen(devices, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
                         Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true })

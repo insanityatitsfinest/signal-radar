@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,10 +73,13 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
     val pineConnected by Pineapple.connected.collectAsState()
     var pineHost by rememberSaveable { mutableStateOf(Prefs.pineHost(ctx)) }
     var pineUser by rememberSaveable { mutableStateOf(Prefs.pineUser(ctx)) }
-    var pinePass by rememberSaveable { mutableStateOf(Prefs.pinePass(ctx)) }
-    var showPass by rememberSaveable { mutableStateOf(false) }
+    var pinePass by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
     var pineBand by rememberSaveable { mutableIntStateOf(Prefs.pineBand(ctx)) }
 
+    val cooldown by ScanEngine.cooldown.collectAsState()
+    val trusted by ScanEngine.trusted.collectAsState()
+    val eco by ScanEngine.eco.collectAsState()
     val classic by ScanEngine.classicEnabled.collectAsState()
     val status by ScanEngine.status.collectAsState()
 
@@ -87,12 +91,30 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             Text("Tools", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.green, modifier = Modifier.padding(16.dp, 8.dp))
         }
 
+        item {
+            ToolCard {
+                Text("Repeat alerts per device", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 10, 30).forEach { minutes ->
+                        FilterChip(selected = cooldown == minutes, onClick = {
+                            ScanEngine.cooldown.value = minutes
+                            Prefs.setCooldown(ctx, minutes)
+                        }, label = { Text("$minutes min") })
+                    }
+                }
+                Text("Trusted IDs mute alerts only. IDs can change or be reused.")
+                if (trusted.isNotEmpty()) TextButton(onClick = { ScanEngine.trust(emptySet()) }) {
+                    Text("Restore alerts for all ${trusted.size} trusted IDs")
+                }
+            }
+        }
+        item { PeerTool() }
         // ---------- hidden cameras on this Wi-Fi
         item {
             SectionTitle("Hidden camera check — this Wi-Fi")
             ToolCard {
                 Text(
-                    "Join the Wi-Fi of the room / rental first. This finds cameras on that network by asking for " +
+                    "Only scan networks you own or have permission to inspect. This finds cameras on that network by asking for " +
                         "ONVIF/UPnP devices and probing video-streaming ports on every address.",
                     fontSize = 13.sp,
                 )
@@ -112,7 +134,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             ToolCard {
                 Text(
                     "License-plate cameras mapped by the DeFlock community (OpenStreetMap), shown on the radar with " +
-                        "real distance and direction. Loads on its own when you open the app.",
+                        "map distance and bearing. Refresh and automatic loading send your precise location and radius to external Overpass servers, including fallback providers.",
                     fontSize = 13.sp,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
@@ -120,21 +142,21 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
                         Text("Load automatically on open", fontWeight = FontWeight.SemiBold)
                         Text("Off: tap Refresh below to load it yourself.", fontSize = 12.sp, color = Palette.muted)
                     }
-                    Switch(checked = autoLoad, onCheckedChange = { autoLoad = it; Prefs.setAutoLoadAlpr(ctx, it) })
+                    Switch(checked = autoLoad, onCheckedChange = { autoLoad = it; Prefs.setAutoLoadAlpr(ctx, it); if (!it) AlprTracker.pause(ctx) })
                 }
                 Text("How far to look", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     radii.forEachIndexed { i, r ->
                         FilterChip(
                             selected = radiusIdx == i,
-                            onClick = { radiusIdx = i; Prefs.setRadiusIdx(ctx, i); AlprTracker.load(ctx, radii[i]) },
+                            onClick = { radiusIdx = i; Prefs.setRadiusIdx(ctx, i) },
                             label = { Text("${r / 1000} km") },
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Button(enabled = !alprLoading, onClick = { AlprTracker.load(ctx, radii[radiusIdx]) }) {
-                        Text(if (alprLoading) "Loading…" else "Refresh")
+                        Text(if (alprLoading) "Loading…" else "Refresh online")
                     }
                     if (alprDevices.isNotEmpty() || alprStatus.isNotEmpty()) OutlinedButton(onClick = { AlprTracker.clear(ctx) }) { Text("Clear") }
                 }
@@ -181,7 +203,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
                 )
                 OutlinedTextField(
                     value = pinePass,
-                    onValueChange = { pinePass = it; Prefs.setPinePass(ctx, it) },
+                    onValueChange = { pinePass = it },
                     label = { Text("Password") },
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
@@ -241,6 +263,13 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             ToolCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text("Eco mode", fontWeight = FontWeight.SemiBold)
+                        Text("Balanced BLE and one scheduled Wi-Fi request per minute. Updates may take longer.", fontSize = 12.sp)
+                    }
+                    Switch(checked = eco, onCheckedChange = { ScanEngine.setEco(it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text("Classic Bluetooth discovery", fontWeight = FontWeight.SemiBold)
                         Text("Finds older non-BLE devices (car kits, speakers, some cameras). Slightly slows BLE updates.", fontSize = 12.sp, color = Palette.muted)
                     }
@@ -268,7 +297,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             InfoCard(
                 "Do this in order",
                 "1) Walk the room with the Radar open and Threats tab badge in view.\n" +
-                    "2) Join the room's Wi-Fi and run the camera scan above.\n" +
+                    "2) Only use the network check with the owner's permission.\n" +
                     "3) Turn the lights off and use the Lens finder on smoke detectors, clocks, USB chargers, " +
                     "outlets, vents, picture frames, and anything facing the bed or shower.\n" +
                     "4) For a strong unknown signal, open it and use the beeper + direction sweep to walk it down.",
