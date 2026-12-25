@@ -97,9 +97,9 @@ internal fun insight(series:List<Point>):String {
             Canvas(Modifier.fillMaxWidth().height(125.dp)) {
                 val w=size.width/4.5f
                 val d=Offset(w*.32f*tilt,-16f)
-                fun face(c:Color,vararg pts:Offset) {
+                fun face(c:Color,p1:Offset,p2:Offset,p3:Offset,p4:Offset) {
                     val path=androidx.compose.ui.graphics.Path()
-                    pts.forEachIndexed { i,v->if(i==0) path.moveTo(v.x,v.y) else path.lineTo(v.x,v.y) }
+                    listOf(p1,p2,p3,p4).forEachIndexed { i,v->if(i==0) path.moveTo(v.x,v.y) else path.lineTo(v.x,v.y) }
                     path.close();drawPath(path,c)
                 }
                 bars.forEachIndexed { i,v->

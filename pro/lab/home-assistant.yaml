@@ -1,0 +1,27 @@
+# Example Home Assistant package. Replace the notification service and phone alias.
+mqtt:
+  sensor:
+    - name: SignalRadar battery
+      unique_id: radar_oneplus_battery
+      state_topic: signalradar/oneplus/health
+      value_template: "{{ value_json.battery }}"
+      unit_of_measurement: "%"
+      device_class: battery
+      expire_after: 240
+    - name: SignalRadar battery temperature
+      unique_id: radar_oneplus_temp
+      state_topic: signalradar/oneplus/health
+      value_template: "{{ value_json.temperature }}"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      expire_after: 240
+automation:
+  - alias: SignalRadar thermal notice
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.signalradar_battery_temperature
+        above: 42
+    actions:
+      - action: notify.mobile_app_replace_with_your_s24
+        data:
+          message: "The OnePlus battery temperature crossed 42 °C. Review the station."

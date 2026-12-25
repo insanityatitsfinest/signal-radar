@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SignalRadar Pro · Station</title>
+<style>
+body{margin:5% auto;padding:0 5%;max-width:1040px;background:#081320;color:#eef7ff;font:16px system-ui}h1{font-size:clamp(28px,5vw,50px);letter-spacing:-1.5px}small,h2{color:#68edc3}h2{font-size:18px}input,button,section{border:1px solid #273d51;border-radius:14px;background:#132436;color:inherit;padding:15px}button{background:#68edc3;color:#081320;font-weight:bold}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:16px}strong{font-size:28px}canvas{width:100%}p{color:#bdcfe0}
+</style>
+<small>SIGNALRADAR PRO &nbsp; / &nbsp; PRIVATE LAB</small><h1>Station overview</h1>
+<form><input type=password placeholder="Collector token" required autocomplete=off> <button>Connect</button></form>
+<p id=status>Enter the same token used on your phone.</p><main></main><h2>Docker · last five minutes</h2><div id=containers></div>
+<script>
+let key='',timer;
+const el=s=>document.querySelector(s);
+function write(parent,tag,txt){let n=document.createElement(tag);n.textContent=txt;parent.append(n);return n}
+async function update(){
+try{
+const r=await fetch('/data',{headers:{Authorization:'Bearer '+key},redirect:'error'});
+if(!r.ok)throw Error(r.status);
+const d=await r.json(),groups=new Map();
+for(let x of d.history){if(!groups.has(x.device))groups.set(x.device,[]);groups.get(x.device).push(x)}
+el('main').replaceChildren();
+for(let [alias,rows] of groups){
+let x=rows[0],box=write(el('main'),'section','');
+write(box,'small',alias+' · '+x.connection);write(box,'h2',new Date(x.received*1000).toLocaleString());
+write(box,'strong',x.battery+'%   /   '+x.temperature+' °C');
+write(box,'p',x.availableMiB+' MiB free · thermal '+x.thermal+'/6');
+write(box,'p',[x.validated?'Validated':'Check connection',x.powerSaver?'Power saver':'Normal power'].join(' · '));
+let cv=write(box,'canvas','');cv.height=76;let ctx=cv.getContext('2d');
+let series=rows.slice(0,120).reverse();ctx.strokeStyle='#68edc3';ctx.lineWidth=2;
+series.forEach((v,i)=>ctx.lineTo(i*298/Math.max(1,series.length-1),74-v.battery*.72));ctx.stroke();
+write(box,'small','Charge · '+series.length+' samples');
+}
+el('#containers').replaceChildren();
+for(let row of d.containers)write(el('#containers'),'p',row.join('   /   '));
+el('#status').textContent=groups.size+' devices · last refresh '+new Date().toLocaleTimeString();
+}catch(e){el('#status').textContent='Could not refresh. Check collector and token.'}
+}
+el('form').onsubmit=e=>{e.preventDefault();key=el('input').value;el('input').value='';clearInterval(timer);update();timer=setInterval(update,30000)}
+</script>
