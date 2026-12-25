@@ -72,7 +72,7 @@ jobs:
           printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/pro.avd" > "$ANDROID_AVD_HOME/pro.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 2048 -no-metrics > /tmp/emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd pro -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 3072 -cores 2 -no-metrics > /tmp/emu.log 2>&1 &
           PID=$!
           trap 'tail -60 /tmp/emu.log; timeout 5 adb logcat -b crash -d | tail -80 || true; timeout 5 adb emu kill || true' EXIT
           for n in {1..90}; do
@@ -85,8 +85,12 @@ jobs:
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
-          adb shell wm size 1080x2400
-          adb shell wm density 320
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 800x1600
+          adb shell wm density 240
+          sleep 12
           adb shell input keyevent 82
           adb install pro/build/outputs/apk/release/pro-release.apk
           adb shell am start -W -n com.signalradar.pro/.MainActivity

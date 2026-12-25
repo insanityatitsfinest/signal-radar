@@ -6,7 +6,7 @@ def shell(*args):
 
 def find(text, tap=False):
     labels=[]
-    for attempt in range(6):
+    for attempt in range(9):
         time.sleep(1)
         try:
             shell("uiautomator","dump","/sdcard/view.xml")
@@ -14,6 +14,13 @@ def find(text, tap=False):
         except (subprocess.SubprocessError,ET.ParseError):
             continue
         labels=[n.get("text","") for n in tree.iter()]
+        if any("isn't responding" in s and "SignalRadar" not in s for s in labels):
+            for node in tree.iter():
+                if node.get("text")=="Wait":
+                    x,y,r,b=map(int,re.findall(r"-?\d+",node.get("bounds")))
+                    shell("input","tap",(x+r)//2,(y+b)//2)
+                    break
+            continue
         for n in tree.iter():
             if (text in n.get("text","") if not tap else text == n.get("text","")):
                 print("Found",text,flush=True)
