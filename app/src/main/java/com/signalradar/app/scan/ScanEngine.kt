@@ -39,6 +39,7 @@ object ScanEngine {
         val bluetoothOn: Boolean = true,
         val bleActive: Boolean = false,
         val classicActive: Boolean = false,
+        val wifiActive: Boolean = false,
         val wifiScans: Int = 0,
         val wifiThrottled: Int = 0,
         val lastWifiResults: Long = 0,
@@ -146,6 +147,13 @@ object ScanEngine {
                 delay(if (eco.value) 60_000L else 30_000L)
             }
         }
+        // Some adapters refuse discovery while switching states and never send a finished event.
+        jobs += scope.launch {
+            while (isActive) {
+                delay(15000L)
+                if (classicEnabled.value && !_status.value.classicActive) startDiscovery()
+            }
+        }
         jobs += scope.launch { // restart BLE now and then; Android quietly degrades scans that run for 30+ min
             while (isActive) {
                 delay(10 * 60_000L)
@@ -175,7 +183,7 @@ object ScanEngine {
             try { app.unregisterReceiver(wifiReceiver) } catch (_: Exception) {}
             receiversRegistered = false
         }
-        _status.value = _status.value.copy(running = false, bleActive = false, classicActive = false)
+        _status.value = _status.value.copy(running = false, bleActive = false, classicActive = false, wifiActive = false)
     }
 
     fun clear() {
@@ -324,10 +332,17 @@ object ScanEngine {
 
     // ---------------------------------------------------------------- BLE
 
+    @Volatile private var legacyOnly = false
     private val bleCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = handleBle(result)
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { handleBle(it) }
         override fun onScanFailed(errorCode: Int) {
+            if (running && !legacyOnly && errorCode == ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED) {
+                legacyOnly = true
+                scope.launch { delay(1000); if (running && !_status.value.bleActive) startBle() }
+                _status.value = _status.value.copy(bleActive = false)
+                return
+            }
             _status.value = _status.value.copy(bleActive = false, message = "BLE scan failed (code $errorCode). Toggle Bluetooth and reopen the app.")
         }
     }
@@ -343,13 +358,18 @@ object ScanEngine {
         val b = ScanSettings.Builder()
             .setScanMode(if (eco.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setReportDelay(0)
-        if (a.isLeExtendedAdvertisingSupported) {
+        if (!legacyOnly && a.isLeExtendedAdvertisingSupported) {
             b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         }
         try {
             scanner.startScan(null, b.build(), bleCallback)
             _status.value = _status.value.copy(bluetoothOn = true, bleActive = true)
         } catch (e: Exception) {
+            if (!legacyOnly && (e is IllegalArgumentException || e is UnsupportedOperationException)) {
+                legacyOnly = true
+                startBle()
+                return
+            }
             _status.value = _status.value.copy(bleActive = false, message = "BLE scan error: ${e.message}")
         }
     }
@@ -616,8 +636,8 @@ object ScanEngine {
         val a = adapter ?: return
         if (!a.isEnabled) return
         try {
-            if (!a.isDiscovering) a.startDiscovery()
-            _status.value = _status.value.copy(classicActive = true)
+            val active = a.isDiscovering || a.startDiscovery()
+            _status.value = _status.value.copy(classicActive = active)
         } catch (_: SecurityException) {
         }
     }
@@ -639,6 +659,7 @@ object ScanEngine {
                     handleClassic(dev, if (rssi == Short.MIN_VALUE.toInt()) null else rssi, cls, name)
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> if (running && classicEnabled.value) {
+                    _status.value = _status.value.copy(classicActive = false)
                     scope.launch { delay(3000); if (running && classicEnabled.value) startDiscovery() }
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
@@ -730,7 +751,7 @@ object ScanEngine {
         if (!running || !wifiAllowed()) return
         val w = wifi ?: return
         val ok = try { w.startScan() } catch (_: Exception) { false }
-        val s = _status.value
+        val s = _status.value.copy(wifiActive = ok || (w.isWifiEnabled && _status.value.lastWifiResults > 0))
         _status.value = if (ok) s.copy(wifiScans = s.wifiScans + 1) else s.copy(wifiThrottled = s.wifiThrottled + 1)
     }
 
@@ -750,7 +771,7 @@ object ScanEngine {
             if (ageMs > 3 * 60_000L) continue
             handleWifi(r, now - ageMs)
         }
-        _status.value = _status.value.copy(lastWifiResults = now)
+        _status.value = _status.value.copy(lastWifiResults = now, wifiActive = list.isNotEmpty() || wifi?.isWifiEnabled == true)
     }
 
     @Suppress("DEPRECATION")
