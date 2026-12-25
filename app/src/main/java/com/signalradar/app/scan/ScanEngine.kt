@@ -102,6 +102,10 @@ object ScanEngine {
     /** User's own 1 m calibrations, device key -> RSSI at 1 m. */
     private val calibration = HashMap<String, Int>()
     private val learned = LinkedHashMap<String, Learned>()
+    /** Android's own handle for each device heard, needed to connect to one with a private address. */
+    private val handles = HashMap<String, BluetoothDevice>()
+
+    fun bluetoothDevice(address: String): BluetoothDevice? = synchronized(lock) { handles[address] }
 
     @Volatile private var running = false
     private var jobs = ArrayList<Job>()
@@ -296,6 +300,7 @@ object ScanEngine {
                     recentTimes.remove(key)
                     wifiResults.remove(key)
                     alerted.remove(key)
+                    handles.remove(d.address)
                 }
                 expired
             }
@@ -494,10 +499,12 @@ object ScanEngine {
 
         val key = "B:$addr"
         synchronized(lock) {
+            handles[addr] = dev
             val old = devices[key]
             if (old != null && old.lastSeen > now) return
             val d = Device(
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
+                broadcast = rec?.bytes?.copyOf(rec.bytes.size) ?: old?.broadcast,
                 recentServices = (serviceNames.toList() + old?.recentServices.orEmpty()).distinct().take(32),
                 category = category ?: old?.category ?: "BLE device",
                 rssi = null, smoothRssi = null,

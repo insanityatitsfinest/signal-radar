@@ -31,7 +31,7 @@ internal fun advertisedServices(d: Device): List<String> =
         .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
 @Composable
-fun DeviceReview(d: Device, foreground: Boolean) {
+fun DeviceReview(d: Device, foreground: Boolean, explore: () -> Unit = {}) {
     if (d.source != Source.WIFI && d.source != Source.BLE) return
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Security overview", color = Palette.green)
@@ -49,7 +49,7 @@ fun DeviceReview(d: Device, foreground: Boolean) {
             }
             val connectable = d.details.firstOrNull { it.first == "Connectable" }?.second
             Text("Connectable · " + (connectable ?: "Unknown") + ". Service availability alone cannot confirm a vulnerability.")
-            GattPanel(d, foreground, connectable != "no")
+            GattPanel(d, foreground, connectable != "no", explore)
         }
     }
 }

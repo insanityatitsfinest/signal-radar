@@ -4,13 +4,35 @@ set -u
 mkdir -p out
 PKG=com.signalradar.app
 
-./gradlew connectedDebugAndroidTest --stacktrace > out/connected-tests.log 2>&1
+adb shell cmd location set-location-enabled true || true
+adb shell svc bluetooth enable || true
+# The emulator's own home screen often stalls. Keep its warning from covering the app.
+adb shell settings put global hide_error_dialogs 1 || true
+# A pretend Bluetooth gadget on the emulator's simulated radio, for the tests that connect for real.
+python3 .github/scripts/fake_gadget.py > out/gadget.log 2>&1 &
+GADGET_PID=$!
+GADGET=false
+for i in $(seq 15); do sleep 2; grep -q "GADGET ready" out/gadget.log && GADGET=true && break; done
+echo "pretend gadget running: $GADGET"; [ $GADGET = false ] && tail -5 out/gadget.log
+
+./gradlew connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.gadget=$GADGET > out/connected-tests.log 2>&1
 TESTS=$?
 echo "connectedDebugAndroidTest exit: $TESTS" | tee out/summary.txt
 grep -E "Tests on|tests completed|FAILED|Finished|BUILD" out/connected-tests.log | tail -15
 cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
+kill $GADGET_PID 2>/dev/null; grep GADGET out/gadget.log | sort | uniq -c
+# What the connection tests did, from the emulator's own log.
+adb logcat -d -s System.out | grep REALGATT | cut -c1-1500
 # Which test failed and why, readable straight from the log.
-[ $TESTS -ne 0 ] && grep -vE "^(>|:|Download)" out/connected-tests.log | grep -E "error:|^e: |FAILED|Exception|Error|expected|Expected|at com.signalradar" | head -40
+[ $TESTS -ne 0 ] && grep -E "^e: " out/connected-tests.log | head
+[ $TESTS -ne 0 ] && python3 - <<'PY'
+import glob, xml.etree.ElementTree as ET
+for f in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+    for c in ET.parse(f).getroot().iter("testcase"):
+        for bad in c.findall("failure"):
+            lines = (bad.text or "").splitlines()
+            print("FAILED", c.get("name"), "\n ", "\n  ".join(l[:700] for i, l in enumerate(lines) if i < 3 or "com.signalradar" in l or "Caused by" in l))
+PY
 
 picture() { # small JPEG copy of $1 in the log under the name $2, so it can be checked without the artifact
   python3 -c "

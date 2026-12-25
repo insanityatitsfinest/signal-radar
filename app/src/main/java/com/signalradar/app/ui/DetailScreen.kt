@@ -69,7 +69,7 @@ import kotlin.math.sin
 
 @SuppressLint("MissingPermission")
 @Composable
-fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
+fun DetailScreen(key: String, devices: List<Device>, onExplore: (String) -> Unit = {}, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val d = devices.firstOrNull { it.key == key }
     val heading by Heading.deg.collectAsState()
@@ -182,7 +182,7 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
             }
 
             item { Explanation(d) }
-            item { DeviceReview(d, foreground) }
+            item { DeviceReview(d, foreground) { onExplore(d.address) } }
             item { NameEditor(d, androidx.lifecycle.viewmodel.compose.viewModel()) }
             item { FindPanel(d, now) }
             item {
@@ -432,7 +432,11 @@ private fun Detail(k: String, v: String) {
 @Composable
 internal fun DeviceHeader(d: Device?, onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.text) }
+            BackArrow(onBack)
             Text(d?.displayName ?: "Device", color = Palette.text, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
         }
 }
+
+@Composable
+internal fun BackArrow(onBack: () -> Unit) =
+    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.text) }

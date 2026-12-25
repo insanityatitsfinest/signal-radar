@@ -182,6 +182,8 @@ internal fun AppRoot(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lensOpen by rememberSaveable { mutableStateOf(false) }
+    var explore by rememberSaveable { mutableStateOf<String?>(null) }
+    var serverOpen by rememberSaveable { mutableStateOf(false) }
     // Opening a device replaces the whole screen, and so does changing tabs. This keeps each tab's
     // filter, search text, sort order and scroll position until you come back to it.
     val screens = rememberSaveableStateHolder()
@@ -211,7 +213,7 @@ internal fun AppRoot(
         }
     }
 
-    BackHandler(enabled = detailKey != null || lensOpen) {
+    BackHandler(enabled = (detailKey != null && explore == null) || lensOpen) { // the explorer and the phone-as-device screen close themselves
         if (lensOpen) lensOpen = false else detailKey = null
     }
 
@@ -221,7 +223,15 @@ internal fun AppRoot(
     }
     val dk = detailKey
     if (dk != null) {
-        DetailScreen(dk, devices, onBack = { detailKey = null })
+        val address = explore
+        if (address != null) GattExplorerScreen(address, devices.firstOrNull { it.key == dk }) { explore = null }
+        else screens.SaveableStateProvider("detail $dk") {
+            DetailScreen(dk, devices, onExplore = { explore = it }, onBack = { detailKey = null })
+        }
+        return
+    }
+    if (serverOpen) {
+        PhoneServerScreen { serverOpen = false }
         return
     }
 
@@ -274,7 +284,7 @@ internal fun AppRoot(
                         Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal })
                         Tab.DEVICES -> DevicesScreen(devices, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
-                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true })
+                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true })
                     } }
                 }
             }

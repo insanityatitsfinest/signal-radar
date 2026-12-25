@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 
 /** The "connect and read" part of a Bluetooth device's page. */
 @Composable
-internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean) {
+internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean, explore: () -> Unit) {
     val ctx = LocalContext.current
     var loading by remember(d.key) { mutableStateOf(false) }
     var progress by remember(d.key) { mutableStateOf("") }
@@ -50,6 +50,8 @@ internal fun GattPanel(d: Device, foreground: Boolean, connectable: Boolean) {
     if (loading) Text(progress, color = Palette.muted)
     if (problem.isNotBlank()) GattResult(problem)
     report?.let { GattReportView(it) }
+    OutlinedButton(enabled = foreground && !loading && connectable, onClick = explore) { Text("Open GATT explorer") }
+    Text("The explorer can read one item at a time, watch live updates, send values and show connection details.", fontSize = 12.sp, color = Palette.muted)
 }
 
 private suspend fun readEverything(ctx: android.content.Context, address: String, step: (String) -> Unit, show: (GattReport) -> Unit) {
@@ -80,7 +82,7 @@ private suspend fun readEverything(ctx: android.content.Context, address: String
 }
 
 @Composable
-private fun OriginTag(info: GattInfo) = Tag(
+internal fun OriginTag(info: GattInfo) = Tag(
     info.origin.label,
     when (info.origin) {
         GattOrigin.STANDARD -> Palette.green
@@ -132,7 +134,7 @@ private fun GattItemView(item: GattItem, note: String?, rename: () -> Unit) {
 
 /** The value with what it means, or what it could mean when the maker hasn't published it. */
 @Composable
-internal fun ValueView(item: GattItem) {
+internal fun ValueView(item: GattItem, alternatives: Boolean = false) {
     item.problem?.let { Text(it, fontSize = 13.sp, color = Palette.amber) }
     val bytes = item.bytes ?: return
     var shown by remember(item.uuid, item.place) { mutableStateOf(!item.info.personal) }
@@ -144,6 +146,7 @@ internal fun ValueView(item: GattItem) {
         return
     }
     val value = item.value
+    var more by remember(item.uuid, item.place) { mutableStateOf(false) }
     SelectionContainer {
         Column {
             if (value != null) Text(value, color = Palette.ble, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -159,21 +162,27 @@ internal fun ValueView(item: GattItem) {
             }
             if (value == null || item.info.origin != GattOrigin.STANDARD)
                 Text("Bytes · ${GattValues.hex(bytes).ifEmpty { "none" }}", fontSize = 11.sp, color = Palette.muted, fontFamily = FontFamily.Monospace)
+            else if (more) {
+                GattValues.guesses(bytes).forEach { (kind, text) -> Text("As ${kind.lowercase()} · $text", color = Palette.muted, fontSize = 13.sp) }
+                Text("As bytes · ${GattValues.hex(bytes).ifEmpty { "none" }}", fontSize = 12.sp, color = Palette.muted, fontFamily = FontFamily.Monospace)
+            }
         }
     }
+    if (alternatives && value != null && item.info.origin == GattOrigin.STANDARD)
+        TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp)) { Text(if (more) "Hide other formats" else "See it as text, number or bytes", fontSize = 12.sp) }
 }
 
 @Composable
-private fun Code(uuid: String) = SelectionContainer {
+internal fun Code(uuid: String) = SelectionContainer {
     Text(GattCatalog.shortCode(uuid), fontSize = 11.sp, color = Palette.muted.copy(alpha = 0.7f), fontFamily = FontFamily.Monospace)
 }
 
 @Composable
-private fun NameButton(named: Boolean, onClick: () -> Unit) =
+internal fun NameButton(named: Boolean, onClick: () -> Unit) =
     TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp)) { Text(if (named) "Change my name for this" else "Give this my own name", fontSize = 13.sp) }
 
 @Composable
-private fun NameDialog(uuid: String, current: String, close: () -> Unit) {
+internal fun NameDialog(uuid: String, current: String, close: () -> Unit) {
     val ctx = LocalContext.current
     var text by remember(uuid) { mutableStateOf(current) }
     AlertDialog(

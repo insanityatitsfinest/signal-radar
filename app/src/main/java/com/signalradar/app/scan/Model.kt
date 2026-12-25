@@ -60,6 +60,8 @@ data class Device(
     /** What it said about itself the last time it was read over a connection. */
     val learned: Learned? = null,
     val model: String? = null,
+    /** The latest raw Bluetooth LE broadcast. */
+    val broadcast: ByteArray? = null,
 ) {
     fun audibleAt(now: Long): Boolean =
         smoothRssi != null && now - signalAt in 0L..15_000L

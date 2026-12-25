@@ -41,6 +41,7 @@ object GattValues {
             0x2AC9 -> if (u8(b, 0) == 0) "Yes" else null
             0x2A23 -> hex(b)
             in textCodes -> text(b)
+            in GattStreams.codes -> GattStreams.decode(GattCatalog.number(uuid)!!, b)
             else -> null
         }
     }
@@ -96,12 +97,30 @@ data class GattItem(
     val problem: String? = null,
     /** Place in the device's own list, so repeated codes stay apart. */
     val place: Int = 0,
+    /** Android's property bits, for what can be done with it. */
+    val bits: Int = 0,
+    val notes: List<GattNote> = emptyList(),
 ) {
+    /** How the maker says to read the number, when the device includes that. */
+    private val format get() = notes.firstOrNull { GattCatalog.number(it.uuid) == 0x2904 }?.bytes?.let { GattNotesOnItems.NumberFormat.of(it) }
+
     val value: String? get() = bytes?.let { b ->
         // Versions and serial numbers in a maker's own code are often plain text, which needs no guessing.
-        GattValues.decode(uuid, b) ?: if (info.origin == GattOrigin.MAKER && info.readable) GattValues.text(b) else null
+        GattValues.decode(uuid, b) ?: format?.read(b)
+            ?: if (info.origin == GattOrigin.MAKER && info.readable) GattValues.text(b) else null
     }
+
+    /** The maker's own label for a private item, read from the device. */
+    val label: String? get() = notes.firstOrNull { GattCatalog.number(it.uuid) == 0x2901 }?.value
 }
+
+/** A descriptor: a small note attached to an item. */
+data class GattNote(val uuid: String, val info: GattInfo, val bytes: ByteArray? = null, val problem: String? = null) {
+    val value: String? get() = bytes?.let { GattNotesOnItems.decode(uuid, it) }
+}
+
+/** One characteristic as Android lists it: code, property bits and its descriptors' codes. */
+data class FoundItem(val uuid: String, val bits: Int, val notes: List<String> = emptyList())
 
 data class GattSection(val uuid: String, val info: GattInfo, val items: List<GattItem>)
 
@@ -114,10 +133,16 @@ data class GattReport(val sections: List<GattSection>) {
     /** Everything that can be read, facts with a known meaning first. */
     fun toRead(): List<GattItem> = items.filter { "read" in it.uses }.sortedByDescending { it.info.readable }
 
-    fun with(place: Int, bytes: ByteArray?, problem: String?) = copy(sections = sections.map { s ->
+    fun with(place: Int, bytes: ByteArray?, problem: String?) = change(place) { it.copy(bytes = bytes, problem = problem) }
+
+    private fun change(place: Int, how: (GattItem) -> GattItem) = copy(sections = sections.map { s ->
         if (s.items.none { it.place == place }) s
-        else s.copy(items = s.items.map { if (it.place == place) it.copy(bytes = bytes, problem = problem) else it })
+        else s.copy(items = s.items.map { if (it.place == place) how(it) else it })
     })
+
+    fun withNote(place: Int, index: Int, bytes: ByteArray?, problem: String?) = change(place) { item ->
+        item.copy(notes = item.notes.mapIndexed { i, n -> if (i == index) n.copy(bytes = bytes, problem = problem) else n })
+    }
 
     private fun value(id: Int): String? = items
         .firstOrNull { GattCatalog.number(it.uuid) == id && it.value != null }?.value?.takeIf { meaningful(it) }
@@ -135,11 +160,15 @@ data class GattReport(val sections: List<GattSection>) {
 
     companion object {
         /** [found]: each service's code with its characteristics' codes and Android property bits. */
-        fun of(found: List<Pair<String, List<Pair<String, Int>>>>): GattReport {
+        fun of(found: List<Pair<String, List<Pair<String, Int>>>>): GattReport =
+            from(found.map { (s, items) -> s to items.map { FoundItem(it.first, it.second) } })
+
+        fun from(found: List<Pair<String, List<FoundItem>>>): GattReport {
             var place = 0
             return GattReport(found.map { (service, items) ->
-                GattSection(service, GattCatalog.service(service), items.map { (code, bits) ->
-                    GattItem(code, GattCatalog.characteristic(code), uses(bits), place = place++)
+                GattSection(service, GattCatalog.service(service), items.map { f ->
+                    GattItem(f.uuid, GattCatalog.characteristic(f.uuid), uses(f.bits), place = place++, bits = f.bits,
+                        notes = f.notes.map { GattNote(it, GattNotesOnItems.info(it)) })
                 })
             })
         }
@@ -153,7 +182,13 @@ data class GattReport(val sections: List<GattSection>) {
         /** Android's GATT status codes, in words. */
         fun problem(status: Int): String = when (status) {
             2 -> "The device doesn't share this"
-            3, 5, 8, 12, 15, 137 -> "Locked. Only its own app can read it"
+            3 -> "The device doesn't accept changes here"
+            5, 8, 12, 15, 137 -> "Locked. Only its own app can read it"
+            6 -> "The device doesn't support this"
+            7 -> "The device couldn't continue a long value"
+            13 -> "The value is the wrong length"
+            133 -> "The connection failed (code 133). Try again closer to the device"
+            143 -> "The device is too busy. Try again in a moment"
             else -> "No answer (code $status)"
         }
     }

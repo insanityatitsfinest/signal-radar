@@ -32,7 +32,7 @@ jobs:
 
       - name: Build debug and test APKs
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow "bumble[android]"
           chmod +x gradlew
           ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
 

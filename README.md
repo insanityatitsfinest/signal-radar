@@ -20,6 +20,12 @@ Every push builds a new numbered release; new versions install over 1.74 and new
   name, says what each one is for and shows the actual values. Values nobody has published how to read get clearly marked guesses,
   and you can give unknown codes your own names. It only reads. The maker, model and type a device reports are kept on the phone
   and used to name it in the list. Serial numbers stay covered until you tap *Show*.
+- **GATT explorer** – opens from any connectable Bluetooth LE device. Read single items and their descriptors, watch live updates, send values
+  (with a reply, without one, signed, or double-checked), and see or change message size (MTU), radio mode (PHY) and pace (connection
+  priority). It also shows live signal, pairing state and the raw broadcast. Nothing is sent until you confirm it, and items that can update, reset or
+  unlock a device need an extra tick. The session log leaves the phone only when you save or share it.
+- **Phone as a Bluetooth device** (Tools) – the phone acts as a battery, heart rate strap, room sensor, text link or your own service,
+  and shows who reads, watches or sends what. It runs only while its screen is in use.
 - **Find** – big live RSSI, warmer/colder, Geiger-style beeper, direction sweep, Wi-Fi RTT ranging.
 - **Threats**
   - Flock: MAC prefix `B4:1E:52` (Flock Safety), BLE manufacturer `0x09C8` (XUNTONG battery pack), Raven

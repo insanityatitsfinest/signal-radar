@@ -51,7 +51,7 @@ import com.signalradar.app.scan.Vendors
 import kotlinx.coroutines.launch
 
 @Composable
-fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit) {
+fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val now = System.currentTimeMillis()
@@ -111,6 +111,14 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             }
         }
         item { PeerTool() }
+        item {
+            SectionTitle("Phone as a Bluetooth device")
+            ToolCard {
+                Text("Let your phone act as a heart rate strap, a sensor or your own made-up gadget, and see who reads or sends what.", fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onServer) { Text("Open") }
+            }
+        }
         // ---------- hidden cameras on this Wi-Fi
         item {
             SectionTitle("Hidden camera check — this Wi-Fi")

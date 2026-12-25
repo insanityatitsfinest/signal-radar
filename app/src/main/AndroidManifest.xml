@@ -7,6 +7,8 @@
 
     <!-- Bluetooth scanning. No "neverForLocation" flag: we want every beacon, and RSSI is used for distance. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Only asked for when the user starts "Phone as a Bluetooth device". -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- Wi-Fi scanning, Wi-Fi RTT distance, ALPR map lookups -->
