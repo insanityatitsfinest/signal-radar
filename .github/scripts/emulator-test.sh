@@ -66,7 +66,9 @@ shot() {
 }
 
 shot radar
-XY=$(tap Devices); [ -n "$XY" ] && adb shell input tap $XY && sleep 5
+# The radar never stops moving, so its buttons can't be looked up by name. Tap the Devices tab by position.
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+adb shell input tap $((${SIZE%x*} * 3 / 10)) $((${SIZE#*x} * 95 / 100)); sleep 5
 XY=$(tap Name); [ -n "$XY" ] && adb shell input tap $XY && sleep 2
 shot devices
 XY=$(tap AndroidWifi); [ -n "$XY" ] && adb shell input tap $XY && sleep 4

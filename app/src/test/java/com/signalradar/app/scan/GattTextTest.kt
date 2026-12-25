@@ -25,6 +25,8 @@ class GattTextTest {
             "Trigger", "Firmware version", "Firmware fingerprint", "Serial number"), r.items.map { it.info.name })
         assertTrue(r.items.all { it.info.meaning != null })
         assertTrue(r.items.last().info.personal)
+        assertEquals("AB", r.with(6, "AB".toByteArray(), null).items[6].value)
+        assertNull(r.with(6, bytes(1, 2), null).items[6].value) // not text, so it's shown as a guess
         assertFalse(r.toRead().any { it.info.name == "Trigger" })
         val l = r.with(0, "Demo".toByteArray(), null).learned()
         assertEquals(Learned("Demo", "Puffco", null, "Vaporizer"), l)

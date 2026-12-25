@@ -48,6 +48,8 @@ class KeptFilterTest {
         start()
         rule.onNode(hasSetTextAction()).performTextInput("network")
         rule.onNodeWithText("Network 1").performClick()
+        rule.onNodeWithContentDescription("Back").assertIsDisplayed() // the device's page is open
+        rule.waitForIdle()
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNode(hasSetTextAction()).assertTextContains("network")
         rule.onNodeWithText("Tools").performClick()

@@ -97,7 +97,10 @@ data class GattItem(
     /** Place in the device's own list, so repeated codes stay apart. */
     val place: Int = 0,
 ) {
-    val value: String? get() = bytes?.let { GattValues.decode(uuid, it) }
+    val value: String? get() = bytes?.let { b ->
+        // Versions and serial numbers in a maker's own code are often plain text, which needs no guessing.
+        GattValues.decode(uuid, b) ?: if (info.origin == GattOrigin.MAKER && info.readable) GattValues.text(b) else null
+    }
 }
 
 data class GattSection(val uuid: String, val info: GattInfo, val items: List<GattItem>)
