@@ -77,7 +77,17 @@ class SweepRecorder(private val buckets: Int = 36) {
     private val cnt = IntArray(buckets)
     private val step = 360f / buckets
 
+    private var lastSample = Long.MIN_VALUE
+
+    fun record(heading: Float, rssi: Int, seenAt: Long, now: Long): Boolean {
+        if (seenAt <= lastSample || now - seenAt !in 0L..1500L || !heading.isFinite()) return false
+        lastSample = seenAt
+        add(heading, rssi.toFloat())
+        return true
+    }
+
     fun reset() {
+        lastSample = Long.MIN_VALUE
         sum.fill(0f); cnt.fill(0)
     }
 
@@ -95,6 +105,7 @@ class SweepRecorder(private val buckets: Int = 36) {
     fun estimate(): Float? {
         if (coverage() < 0.6f) return null
         val v = values()
+        val scores = FloatArray(buckets) { Float.NaN }
         var best = -1
         var bestVal = -1e9f
         for (i in 0 until buckets) {
@@ -105,10 +116,21 @@ class SweepRecorder(private val buckets: Int = 36) {
                 val x = v[(i + k + buckets) % buckets]
                 if (!x.isNaN()) { s += x; n++ }
             }
-            if (n == 0) continue
+            if (n < 3 || v[i].isNaN()) continue
             val avg = s / n
+            scores[i] = avg
             if (avg > bestVal) { bestVal = avg; best = i }
         }
-        return if (best < 0) null else best * step + step / 2
+        if (best < 0) return null
+        // Require a broad peak and reject competing directions or isolated spikes.
+        val sorted = v.filter { it.isFinite() }.sorted()
+        val median = sorted[sorted.size / 2]
+        if (bestVal - median < 4f) return null
+        if ((-2..2).count { v[(best + it + buckets) % buckets] >= median + 3f } < 3) return null
+        for (i in scores.indices) {
+            val gap = abs(i - best)
+            if (minOf(gap, buckets - gap) * step >= 60f && scores[i] >= bestVal - 2f) return null
+        }
+        return best * step + step / 2
     }
 }
