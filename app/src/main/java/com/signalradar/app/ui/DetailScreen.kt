@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -160,11 +160,8 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text(d?.displayName ?: "Device", fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-        }
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        DeviceHeader(d, onBack)
         if (d == null) {
             InfoCard("Out of range", "This device hasn't been seen for a while.")
             return@Column
@@ -430,4 +427,12 @@ private fun Detail(k: String, v: String) {
         Text(k, fontSize = 11.sp, color = Palette.muted)
         Text(v, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Palette.text)
     }
+}
+
+@Composable
+internal fun DeviceHeader(d: Device?, onBack: () -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Palette.text) }
+            Text(d?.displayName ?: "Device", color = Palette.text, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+        }
 }
