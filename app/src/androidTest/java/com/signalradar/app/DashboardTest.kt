@@ -61,4 +61,21 @@ class DashboardTest {
         rule.onNodeWithText("Demo 179").performClick()
         rule.runOnIdle { assertEquals("id179", opened) }
     }
+
+    @Test fun repeatedTapOpensDetails() {
+        var opened = 0
+        val now = System.currentTimeMillis()
+        val d = Device("id", Source.BLE, "addr", "Demo", null, "Test", -65, -65f,
+            -59, now, now, 1, false, emptyList(), emptyList(), geoDistanceM = 0.15, geoBearingDeg = 90.0)
+        rule.setContent { AppTheme { RadarScreen(listOf(d), { opened++ }) } }
+        val radar = rule.onNodeWithTag("radar")
+        radar.performTouchInput { click(center + Offset(width * 0.038f, 0f)) }
+        rule.mainClock.advanceTimeBy(600L)
+        rule.runOnIdle { assertEquals(0, opened) }
+        radar.performTouchInput { click(center + Offset(width * 0.038f, 0f)) }
+        rule.mainClock.advanceTimeBy(600L)
+        rule.runOnIdle { assertEquals(1, opened) }
+        radar.performTouchInput { doubleClick(center + Offset(width * 0.038f, 0f)) }
+        rule.runOnIdle { assertEquals(2, opened) }
+    }
 }

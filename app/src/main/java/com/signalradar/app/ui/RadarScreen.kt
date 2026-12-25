@@ -244,6 +244,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             placeLabels(it, labelPaint, middle, density * 13f, selected, ringLabels.map { label -> label.second })
         }
     }
+    val openDevice = rememberUpdatedState(onOpen)
     val pointState = rememberUpdatedState(points)
     picker?.let { DevicePicker(it, { picker = null }, onOpen) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -283,12 +284,19 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { tap ->
+                            val choices = hits(pointState.value, tap, 22.dp.toPx())
+                            if (choices.size == 1) openDevice.value(choices.single().key)
+                            else if (choices.isNotEmpty()) picker = choices
+                            else {
                             val mid = Offset(size.width / 2f, size.height / 2f)
                             view = if (view.zoom >= 8f) Viewport() else view.move(tap, Offset.Zero, 2f, mid)
+                            }
                         },
                         onTap = { tap ->
                             val choices = hits(pointState.value, tap, 22.dp.toPx())
-                            selected = choices.singleOrNull()?.key
+                            val key = choices.singleOrNull()?.key
+                            if (key != null && key == selected) openDevice.value(key)
+                            selected = key
                             if (choices.size > 1) picker = choices
                         }
                     )
@@ -384,7 +392,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             TextButton(onClick = { picker = active }, enabled = active.isNotEmpty()) { Text("All radios (${active.size})") }
         }
         Text(if (view.zoom > 1f) "Drag to pan · Tap a number to see every device there"
-             else "Pinch or double-tap to zoom · Tap a number to see devices",
+             else "Tap a dot twice for details · Pinch or double-tap empty space to zoom",
             fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(horizontal = 16.dp))
         Text("Hollow dots show range only. Their direction is unknown.",
             fontSize = 12.sp, color = Palette.amber, modifier = Modifier.padding(horizontal = 16.dp))
