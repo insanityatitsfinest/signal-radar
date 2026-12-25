@@ -63,7 +63,7 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
     var opened by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<String?>(null) }
     Panel("ROOT  /  LOCAL DIAGNOSTICS") {
-        Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved file hashes persist after leaving this tab.")
+        Text("Read this phone’s hardware and system counters. No settings are changed. Only manually saved file hashes and module baselines persist after leaving this tab.")
         Text(message,color=MaterialTheme.colorScheme.primary)
         if(job==null) {
             Button(onClick={
@@ -93,6 +93,22 @@ private suspend fun snapshot(context:Context):List<ReadingGroup> = withContext(D
     }
     if(groups.isNotEmpty()) Text("Tap a section to expand. Missing readings are hidden. Network totals are cumulative. Thermal values use raw units. Bars assume millidegrees and scale to 100 °C.")
     if(opened.isNotBlank()) Text("New active TCP owners since previous snapshot: $opened")
+    if(groups.isNotEmpty()) Panel("CAPABILITY CHECK") {
+        val readings=groups.flatMap{it.rows}.map{it.first}.toSet()
+        val labels=listOf("CPU policies","GPU policies","ZRAM capacity bytes","Charging threshold","OTG switch","GPU utilization")
+        Text(labels.joinToString("\n"){it+" · "+if(it in readings) "Readable" else "Not exposed"})
+        Text("Read access alone does not verify safe control values. No kernel settings are written.")
+        val battery=groups.find{it.title=="Power"}?.rows.orEmpty().toMap()
+        val full=battery["Full capacity"]?.substringBefore(' ')?.toDoubleOrNull()
+        val design=battery["Design capacity"]?.substringBefore(' ')?.toDoubleOrNull()
+        if(full!=null && design!=null && design>0 && full>0) Text("Reported full vs design capacity · ${(full*100/design).toInt()}%")
+        val modules=groups.find{it.title=="Magisk modules"}?.rows.orEmpty().sortedBy{it.first}.joinToString("\n")
+        val pref=context.getSharedPreferences("module_watch",0)
+        var saved by remember { mutableStateOf(pref.getString("list",null)) }
+        if(saved!=null) Text(if(saved==modules) "Magisk module list unchanged" else "Magisk list changed or unavailable")
+        if(modules.isNotEmpty()) TextButton(onClick={pref.edit().putString("list",modules).apply();saved=modules}) {Text("Save module baseline")}
+        if(saved!=null) TextButton(onClick={pref.edit().clear().apply();saved=null}) {Text("Forget modules")}
+    }
     val baseline=context.getSharedPreferences("integrity",0)
     var trusted by remember { mutableStateOf(baseline.getString("files",null)) }
     groups.forEach { group ->

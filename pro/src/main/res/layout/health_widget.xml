@@ -1,0 +1,1 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/reading" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#081320" android:textColor="#68edc3" android:textSize="15sp" android:gravity="center" android:padding="8dp" android:text="SignalRadar Pro"/>

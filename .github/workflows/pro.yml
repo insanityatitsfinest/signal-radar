@@ -59,7 +59,7 @@ jobs:
           fi
 
       - name: Android 15 launch and navigation smoke test
-        timeout-minutes: 7
+        timeout-minutes: 10
         run: |
           set -eo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -102,4 +102,4 @@ jobs:
           VERSION="1.$GITHUB_RUN_NUMBER"
           APK="SignalRadar-Pro-$VERSION.apk"
           cp pro/build/outputs/apk/release/pro-release.apk "$APK"
-          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Separate Android 12+ app. Hardware and network dashboard, Bluetooth controller capabilities, local firewall, signer checks, scheduled reports, optional local or HTTPS model client and read-only root health snapshots. VPN blocking replaces other VPNs."
+          gh release create "pro-v$VERSION" "$APK" --prerelease --latest=false --target "$GITHUB_SHA" --title "SignalRadar Pro $VERSION" --notes "Station dashboard, timeline, home widget, opt-in GNSS and NFC, privacy baselines, encrypted settings backup and HTTPS homelab reporting. Root checks are read-only. The optional firewall takes the Android VPN slot."

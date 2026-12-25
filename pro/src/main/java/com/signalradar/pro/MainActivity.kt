@@ -83,7 +83,9 @@ class MainActivity: ComponentActivity() {
         if(pending) detail="Connection stopped"
         pending=false
     }
+    private var pairedLevels by mutableStateOf(listOf<Float>())
     private fun inspect(device:BluetoothDevice) {
+        pairedLevels=emptyList()
         closeLink()
         detail="Connecting…"
         pending=true
@@ -97,6 +99,19 @@ class MainActivity: ComponentActivity() {
                     }
                 }
             }
+            override fun onReadRemoteRssi(g:BluetoothGatt,rssi:Int,status:Int) {
+                runOnUiThread {
+                    if(gatt===g) {
+                        if(status==0 && rssi in -126..0) pairedLevels=pairedLevels+rssi.toFloat()
+                        if(status!=0 || pairedLevels.size>=10) {pending=false;closeLink()}
+                        else window.decorView.postDelayed({
+                            if(gatt===g && !runCatching{g.readRemoteRssi()}.getOrDefault(false)) {
+                                pending=false;closeLink()
+                            }
+                        },850)
+                    }
+                }
+            }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int) {
                 runOnUiThread {
                     if(gatt===g) {
@@ -105,7 +120,7 @@ class MainActivity: ComponentActivity() {
                             val name=if(id.startsWith("0000") && id.endsWith("-0000-1000-8000-00805f9b34fb")) profiles[id.substring(4,8)] else null
                             name ?: id
                         } else ""
-                        closeLink()
+                        if(!runCatching{g.readRemoteRssi()}.getOrDefault(false)) { pending=false;closeLink() }
                         detail=(device.name ?: "Paired device")+"\n"+result.ifBlank { "No services available" }
                     }
                 }
@@ -115,7 +130,7 @@ class MainActivity: ComponentActivity() {
         val current=gatt
         if(current==null) { closeLink(); detail="Connection unavailable"; return }
         window.decorView.postDelayed({
-            if(current===gatt) { closeLink(); detail="Connection timed out" }
+            if(current===gatt) { val empty=detail=="Connecting…";pending=false; closeLink(); if(empty) detail="Connection timed out" }
         },15000)
     }
     override fun onCreate(state:Bundle?) {
@@ -173,7 +188,7 @@ class MainActivity: ComponentActivity() {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=18.dp),
             verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Spacer(Modifier.height(6.dp))
-            val sections=mapOf(5 to "Home",0 to "Wi-Fi",1 to "Bluetooth",2 to "USB",3 to "Root",6 to "Network",7 to "Firewall",8 to "Hardware",9 to "Security",10 to "Automation",11 to "AI",12 to "Reports",4 to "Saved")
+            val sections=mapOf(5 to "Home",0 to "Wi-Fi",1 to "Bluetooth",2 to "USB",3 to "Root",6 to "Network",7 to "Firewall",8 to "Hardware",9 to "Security",10 to "Automation",11 to "AI",12 to "Reports",4 to "Saved",13 to "Station",14 to "Radios",15 to "Privacy",16 to "Lab")
             var menu by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                 Text("SignalRadar  PRO",fontSize=23.sp,modifier=Modifier.weight(1f))
@@ -203,7 +218,11 @@ class MainActivity: ComponentActivity() {
                     TextButton(onClick={monitor.alert=""}){Text("Dismiss")}
                 }
                 when(tab) {
-                    in 5..12 -> Suite(tab,monitor)
+                    13 -> Station(monitor)
+                    14 -> Radios(active)
+                    15 -> Guard(monitor)
+                    16 -> Lab(monitor,active)
+                    in 5..12 -> Suite(tab,monitor){tab=it}
                     0 -> {
                         Panel("CURRENT WI-FI  /  RSSI") {
                             val info=wifi
@@ -228,6 +247,7 @@ class MainActivity: ComponentActivity() {
                                 for(i in 1 until samples.size) drawLine(mint,point(i-1),point(i),3.dp.toPx())
                                 if(samples.isNotEmpty()) drawCircle(mint,4.dp.toPx(),point(samples.lastIndex))
                             }
+                            if(samples.size>=5) Text("Range ${samples.min()} to ${samples.max()} dBm · ${samples.count{it < -75}} readings below −75 dBm")
                             Text("−30 to −100 dBm   ·   Last 60 readings",color=muted)
                         }
                     }
@@ -237,6 +257,10 @@ class MainActivity: ComponentActivity() {
                             else Text("Select a paired BLE device to list its GATT services. No values are written.",color=muted)
                             OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}) { Text("Bluetooth settings") }
                             if(detail.isNotBlank()) Text(detail)
+                            if(pairedLevels.isNotEmpty()) {
+                                Text("Paired link · ${pairedLevels.last().toInt()} dBm")
+                                Trace(pairedLevels)
+                            }
                         }
                         if(linked) Panel("BLUETOOTH CONTROLLER") {
                             val radio=getSystemService(BluetoothManager::class.java)?.adapter

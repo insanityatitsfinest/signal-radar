@@ -47,4 +47,8 @@ for tab,heading in [("Network","DEVICE TRAFFIC"),("Firewall","LOCAL FIREWALL"),(
     find("Sections ▾",True)
     find(tab,True)
     find(heading)
+for tab,heading in [("Station","STATION  /"),("Radios","RADIO HARDWARE"),("Privacy","PRIVACY WATCH"),("Lab","HOMELAB  /")]:
+    find("Home",True)
+    find(tab,True)
+    find(heading)
 print("Smoke test complete")

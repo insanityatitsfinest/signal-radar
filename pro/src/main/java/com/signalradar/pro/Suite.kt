@@ -70,7 +70,7 @@ internal fun Context.logEntry(line:String) {
 }
 internal class HealthJob:android.app.job.JobService() {
     override fun onStartJob(params:android.app.job.JobParameters):Boolean {
-        runCatching { logEntry("Scheduled | "+pulse().summary()) }
+        runCatching { val p=pulse();logEntry("Scheduled | "+p.summary());savePoint(p,null) }
         return false
     }
     override fun onStopJob(params:android.app.job.JobParameters)=false
@@ -83,7 +83,8 @@ internal class Monitor(val ctx:Context) {
     var alert by mutableStateOf("")
     var tick by mutableLongStateOf(0)
     var usb by mutableStateOf<Set<String>?>(null)
-    fun record(reason:String) { now?.let {ctx.logEntry(reason+" | "+it.summary()); tick++} }
+    private var level:Int?=null
+    fun record(reason:String) { now?.let {ctx.logEntry(reason+" | "+it.summary());ctx.savePoint(it,level); tick++} }
     fun sample(ids:Set<String>,rssi:Int?) {
         val prev=now
         val current=ctx.pulse()
@@ -91,6 +92,7 @@ internal class Monitor(val ctx:Context) {
         val gap=time-last
         last=time
         now=current
+        level=rssi?.takeIf{it in -126..-1}
         if(prev!=null && gap in 1..10000) {
             history=(history+(rate(prev.rx,current.rx,gap) to rate(prev.tx,current.tx,gap))).takeLast(60)
         }
@@ -98,6 +100,8 @@ internal class Monitor(val ctx:Context) {
         economy=prefs.getBoolean("eco",false) && (current.saver || current.battery in 0..20 || current.thermal>=3)
         if(prev!=null && prev.transport!=current.transport && prefs.getBoolean("network",false))
             events.add(prev.transport+" → "+current.transport)
+        if(prefs.getBoolean("vpn",false) && prev?.transport=="VPN" && current.transport!="VPN") events.add("Default VPN disappeared")
+        if(prefs.getBoolean("charge",false) && prev!=null && prev.battery<80 && current.battery>=80) events.add("Charge reached 80% · unplug manually if desired")
         if(usb!=null && ids!=usb && prefs.getBoolean("usb",false))
             events.add("USB inventory changed")
         usb=ids
@@ -135,7 +139,7 @@ internal class Monitor(val ctx:Context) {
     if(intent.resolveActivity(c.packageManager)!=null)
         OutlinedButton(onClick={runCatching { c.startActivity(intent) }}) { Text(label) }
 }
-@Composable internal fun Suite(tab:Int,m:Monitor) {
+@Composable internal fun Suite(tab:Int,m:Monitor,open:(Int)->Unit) {
     val c=LocalContext.current
     val p=m.now ?: return
     fun readable(bytes:Long)=Formatter.formatShortFileSize(c,bytes)
@@ -150,6 +154,9 @@ internal class Monitor(val ctx:Context) {
                 Button(onClick={m.record("Manual snapshot");m.alert="Saved to Reports"}) { Text("Save snapshot") }
             }
             Panel("SESSION") {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf(13 to "Station",14 to "Radios",15 to "Privacy",16 to "Lab").forEach{ (i,s)->TextButton(onClick={open(i)}){Text(s)} }
+                }
                 Text("Swipe the tab row to explore diagnostics. Root checks, app blocking, reports and AI are opt-in.")
                 Text("Firewall · "+Firewall.status)
                 Text(if(m.economy) "Economy · 8 s sampling" else "Standard · 2 s sampling")
@@ -214,7 +221,7 @@ internal class Monitor(val ctx:Context) {
         10 -> {
             Panel("WHILE PRO IS OPEN") {
                 Text("Enabled events show an in-app alert and save a snapshot locally.")
-                for((key,label) in mapOf("network" to "Connection changes","usb" to "USB changes","heat" to "Battery temperature","os" to "Detect OS updates on next launch","history" to "Log every minute without alerts")) {
+                for((key,label) in mapOf("vpn" to "Default VPN disconnected","charge" to "80% charge reminder","network" to "Connection changes","usb" to "USB changes","heat" to "Battery temperature","os" to "Detect OS updates on next launch","history" to "Log every minute without alerts")) {
                     var flag by remember(key) { mutableStateOf(m.prefs.getBoolean(key,false)) }
                     Toggle(label,flag){ flag=it;m.prefs.edit().putBoolean(key,it).apply() }
                 }
@@ -266,7 +273,7 @@ internal class Monitor(val ctx:Context) {
         }) { Text("Export HTML") }
         TextButton(onClick={confirm=true}) { Text("Clear reports") }
         if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Delete all local reports?")},confirmButton={
-            TextButton(onClick={m.prefs.edit().remove("log").apply();m.tick++;confirm=false}) { Text("Delete") }
+            TextButton(onClick={m.prefs.edit().remove("log").remove("series").apply();m.tick++;confirm=false}) { Text("Delete") }
         },dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
         Text(log.ifEmpty { "Use Save snapshot on Home to start." })
     }

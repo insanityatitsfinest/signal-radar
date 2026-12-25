@@ -102,6 +102,12 @@ if [ -r /proc/stat ]; then
 fi
 field "GPU utilization" /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage
 field "GPU busy and total ticks" /sys/class/kgsl/kgsl-3d0/gpubusy
+section "Kernel options"
+field "CPU policies" /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors
+field "GPU policies" /sys/class/kgsl/kgsl-3d0/devfreq/available_governors
+field "GPU clock choices" /sys/class/kgsl/kgsl-3d0/devfreq/available_frequencies
+field "ZRAM capacity bytes" /sys/block/zram0/disksize
+field "Battery protection start" /sys/class/power_supply/battery/charge_control_start_threshold
 section "Platform capabilities"
 field "Charging threshold" /sys/class/power_supply/battery/charge_control_end_threshold " %"
 field "Power supply input suspended" /sys/class/power_supply/battery/input_suspend
