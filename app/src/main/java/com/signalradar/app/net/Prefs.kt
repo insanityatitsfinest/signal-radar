@@ -5,7 +5,7 @@ import android.content.Context
 /** Small persisted settings for the ALPR map and Pineapple tool. */
 object Prefs {
     private const val FILE = "signalradar"
-    private const val KEY_AUTO = "alpr_auto"
+    private const val KEY_AUTO = "alpr_auto_consent_v2"
     private const val KEY_RADIUS_IDX = "alpr_radius_idx"
     
     private const val KEY_INDOORS = "dist_indoors"
@@ -20,8 +20,8 @@ object Prefs {
 
     private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Load the ALPR map automatically when the app opens. Default on. */
-    fun autoLoadAlpr(ctx: Context): Boolean = p(ctx).getBoolean(KEY_AUTO, true)
+    /** Load the ALPR map automatically when the app opens. Off until explicitly enabled. */
+    fun autoLoadAlpr(ctx: Context): Boolean = p(ctx).getBoolean(KEY_AUTO, false)
     fun setAutoLoadAlpr(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean(KEY_AUTO, v).apply()
 
     fun radiusIdx(ctx: Context): Int = p(ctx).getInt(KEY_RADIUS_IDX, 1).coerceIn(0, RADII.size - 1)
@@ -53,8 +53,11 @@ object Prefs {
     fun pineUser(ctx: Context): String = p(ctx).getString(KEY_PINE_USER, "") ?: ""
     fun setPineUser(ctx: Context, user: String) = p(ctx).edit().putString(KEY_PINE_USER, user).apply()
 
-    fun pinePass(ctx: Context): String = p(ctx).getString(KEY_PINE_PASS, "") ?: ""
-    fun setPinePass(ctx: Context, pass: String) = p(ctx).edit().putString(KEY_PINE_PASS, pass).apply()
+    fun forgetPassword(ctx: Context) = p(ctx).edit().remove(KEY_PINE_PASS).apply()
+    fun cooldown(ctx: Context) = p(ctx).getInt("cooldown_minutes", 10).coerceIn(1, 30)
+    fun setCooldown(ctx: Context, n: Int) = p(ctx).edit().putInt("cooldown_minutes", n).apply()
+    fun trusted(ctx: Context) = p(ctx).getStringSet("trusted", emptySet()).orEmpty().toSet()
+    fun setTrusted(ctx: Context, keys: Set<String>) = p(ctx).edit().putStringSet("trusted", keys).apply()
 
     fun pineBand(ctx: Context): Int = p(ctx).getInt(KEY_PINE_BAND, 2)
     fun setPineBand(ctx: Context, band: Int) = p(ctx).edit().putInt(KEY_PINE_BAND, band).apply()
