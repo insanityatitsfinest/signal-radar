@@ -184,6 +184,7 @@ fun DetailScreen(key: String, devices: List<Device>, onBack: () -> Unit) {
                 }
             }
 
+            item { NameEditor(d, androidx.lifecycle.viewmodel.compose.viewModel()) }
             item { FindPanel(d, now) }
             item {
                 OutlinedButton(modifier = Modifier.padding(horizontal = 16.dp), onClick = {

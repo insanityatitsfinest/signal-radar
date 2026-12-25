@@ -134,7 +134,7 @@ internal class RadarLayout {
 }
 
 @Composable
-fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
+fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
     val indoors by ScanEngine.indoors.collectAsState()
@@ -218,6 +218,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
             )
         }
 
+        SummaryBar(devices, openHistory)
         Canvas(
             Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).pointerInput(Unit) {
                 detectTapGestures { tap ->

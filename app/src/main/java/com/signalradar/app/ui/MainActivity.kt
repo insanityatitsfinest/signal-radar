@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.LocationOn
@@ -171,7 +172,7 @@ private fun PermissionScreen(onRequest: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools") }
+private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools"), HISTORY("History") }
 
 @Composable
 private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
@@ -179,7 +180,16 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lensOpen by rememberSaveable { mutableStateOf(false) }
-    val devices by ScanEngine.devicesFlow.collectAsState()
+    val journal: com.signalradar.app.data.JournalModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val source by ScanEngine.devicesFlow.collectAsState()
+    val profile by journal.profile.collectAsState()
+    val names by journal.names.collectAsState()
+    val devices = remember(source, profile, names) {
+        if (profile != names.first || names.second.isEmpty()) source
+        else source.map { d -> names.second[d.key]?.let { label ->
+            d.copy(name = label, details = listOf("Original name" to d.displayName) + d.details)
+        } ?: d }
+    }
     val status by ScanEngine.status.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
@@ -235,6 +245,7 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
                                 Tab.THREATS -> BadgedBox(badge = { if (threatCount > 0) Badge { Text("$threatCount") } }) {
                                     Icon(Icons.Default.Warning, null)
                                 }
+                                Tab.HISTORY -> Icon(Icons.Default.DateRange, null)
                                 Tab.TOOLS -> Icon(Icons.Default.Build, null)
                             }
                         },
@@ -262,7 +273,8 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
                 }
                 Box(Modifier.weight(1f)) {
                     when (Tab.entries[tab]) {
-                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it })
+                        Tab.HISTORY -> HistoryScreen(journal, devices)
+                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal })
                         Tab.DEVICES -> DevicesScreen(devices, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
                         Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true })
