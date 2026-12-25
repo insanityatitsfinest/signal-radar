@@ -87,7 +87,7 @@ private fun autoRange(list: List<Device>): Double {
     return RANGES.firstOrNull { it >= p80 } ?: RANGES.last()
 }
 
-private data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, val directional: Boolean)
+internal data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, val directional: Boolean)
 
 /** Log scale so devices at 1 m and 40 m both stay readable. */
 private fun radiusFrac(dist: Double, range: Double) = (ln(1 + dist) / ln(1 + range)).toFloat()
@@ -105,6 +105,34 @@ private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float,
         Blip(d, Offset(cx + r * sin(rad).toFloat(), cy - r * cos(rad).toFloat()), frac > 1f, trueBearing != null)
     }
 
+/** A frame only changes geometry on a new snapshot, bearing, size, range or age tick. */
+internal class RadarLayout {
+    private var previous: List<Device>? = null
+    private var angle = 0f
+    private var scale = 0.0
+    private var width = 0f
+    private var height = 0f
+    private var indoor = false
+    private var tick = -1L
+    private var result = emptyList<Blip>()
+
+    fun frame(list: List<Device>, heading: Float, range: Double, w: Float, h: Float,
+              indoors: Boolean, halfSecond: Long): List<Blip> {
+        if (list === previous && angle == heading && scale == range && width == w &&
+            height == h && indoor == indoors && tick == halfSecond) return result
+        previous = list
+        angle = heading
+        scale = range
+        width = w
+        height = h
+        indoor = indoors
+        tick = halfSecond
+        result = layout(list, heading, range, w / 2, h / 2, minOf(w, h) / 2f - 24f)
+            .sortedBy { it.d.hasThreat(Confidence.MEDIUM) }
+        return result
+    }
+}
+
 @Composable
 fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     val heading by Heading.deg.collectAsState()
@@ -119,9 +147,17 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
     var showCruisers by rememberSaveable { mutableStateOf(true) }
     var threatsOnly by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
-    val now = System.currentTimeMillis()
+    val geometry = remember { RadarLayout() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            now = System.currentTimeMillis()
+        }
+    }
 
-    val shown = devices.filter { d ->
+    val shown = remember(devices, now, showBle, showBt, showWifi, showAlpr, showPineapple, showCruisers, threatsOnly) {
+        devices.filter { d ->
         val isCruiser = d.category == CRUISER_CATEGORY
         val srcOk = when (d.source) {
             Source.BLE -> showBle
@@ -135,10 +171,11 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
         val cruiserOk = !isCruiser || showCruisers
         srcOk && fresh && cruiserOk && (!threatsOnly || d.hasThreat(Confidence.MEDIUM) || isCruiser)
     }.sortedByDescending { if (it.category == CRUISER_CATEGORY) 1000f else (it.smoothRssi ?: -50f) }.take(120)
+    }
 
     // Auto range only grows right away; it shrinks once things are well inside, so the rings don't flicker.
     var autoR by rememberSaveable { mutableStateOf(25.0) }
-    val target = autoRange(shown)
+    val target = remember(shown, indoors, now) { autoRange(shown) }
     LaunchedEffect(target) {
         if (target > autoR || target * 2.5 < autoR) autoR = target
     }
@@ -235,10 +272,10 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                 "N", cx + (radius + 2f) * sin(nRad).toFloat(), cy - (radius + 2f) * cos(nRad).toFloat() + 12f, northPaint
             )
 
-            val blips = layout(shown, heading, range, cx, cy, radius)
+            val blips = geometry.frame(shown, heading, range, size.width, size.height, indoors, now / 500L)
             // brightness boost when the sweep passes over a blip
             var labels = 0
-            for (b in blips.sortedBy { it.d.hasThreat(Confidence.MEDIUM) }) {
+            for (b in blips) {
                 val d = b.d
                 val isCruiser = d.category == CRUISER_CATEGORY
                 val threat = d.topFlag?.takeIf { it.confidence != Confidence.LOW }
