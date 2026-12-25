@@ -79,6 +79,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
 
     val cooldown by ScanEngine.cooldown.collectAsState()
     val trusted by ScanEngine.trusted.collectAsState()
+    val eco by ScanEngine.eco.collectAsState()
     val classic by ScanEngine.classicEnabled.collectAsState()
     val status by ScanEngine.status.collectAsState()
 
@@ -261,6 +262,13 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             ToolCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text("Eco mode", fontWeight = FontWeight.SemiBold)
+                        Text("Balanced BLE and one scheduled Wi-Fi request per minute. Updates may take longer.", fontSize = 12.sp)
+                    }
+                    Switch(checked = eco, onCheckedChange = { ScanEngine.setEco(it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text("Classic Bluetooth discovery", fontWeight = FontWeight.SemiBold)
                         Text("Finds older non-BLE devices (car kits, speakers, some cameras). Slightly slows BLE updates.", fontSize = 12.sp, color = Palette.muted)
                     }
@@ -288,7 +296,7 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
             InfoCard(
                 "Do this in order",
                 "1) Walk the room with the Radar open and Threats tab badge in view.\n" +
-                    "2) Join the room's Wi-Fi and run the camera scan above.\n" +
+                    "2) Only use the network check with the owner's permission.\n" +
                     "3) Turn the lights off and use the Lens finder on smoke detectors, clocks, USB chargers, " +
                     "outlets, vents, picture frames, and anything facing the bed or shower.\n" +
                     "4) For a strong unknown signal, open it and use the beeper + direction sweep to walk it down.",
