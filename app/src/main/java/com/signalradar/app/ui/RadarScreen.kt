@@ -1,5 +1,10 @@
 package com.signalradar.app.ui
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.LinearEasing
@@ -93,7 +98,7 @@ internal data class Blip(val d: Device, val pos: Offset, val beyond: Boolean, va
 /** Log scale so devices at 1 m and 40 m both stay readable. */
 private fun radiusFrac(dist: Double, range: Double) = (ln(1 + dist) / ln(1 + range)).toFloat()
 
-private fun hashAngle(key: String): Float = ((key.hashCode().toLong() and 0xFFFFFFFFL) % 3600L) / 10f
+private fun hashAngle(key: String): Float = ((key.hashCode() * -1640531527) ushr 8) * (360f / 16777216f)
 
 private fun layout(list: List<Device>, heading: Float, range: Double, cx: Float, cy: Float, radius: Float): List<Blip> =
     list.mapNotNull { d ->
@@ -151,6 +156,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
     val profile by ScanEngine.profile.collectAsState()
     val trust by ScanEngine.trusted.collectAsState()
     var segment by rememberSaveable(profile) { mutableStateOf<String?>(null) }
+    var view by remember { mutableStateOf(Viewport()) }
     val geometry = remember { RadarLayout() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -182,13 +188,14 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         val fresh = d.source == Source.ALPR || !d.isStale
         val cruiserOk = !isCruiser || showCruisers
         srcOk && fresh && cruiserOk && (!threatsOnly || d.hasThreat(Confidence.MEDIUM) || isCruiser)
-    }.sortedByDescending { if (it.category == CRUISER_CATEGORY) 1000f else (it.smoothRssi ?: -50f) }.take(120)
+    }.sortedByDescending { if (it.category == CRUISER_CATEGORY) 1000f else (it.smoothRssi ?: -50f) }
     }
 
     // Auto range only grows right away; it shrinks once things are well inside, so the rings don't flicker.
     var autoR by rememberSaveable { mutableStateOf(25.0) }
     val target = remember(shown, indoors, now) { autoRange(shown) }
-    LaunchedEffect(target) {
+    LaunchedEffect(target, view.zoom == 1f) {
+        if (view.zoom > 1f) return@LaunchedEffect
         if (target > autoR || target * 2.5 < autoR) autoR = target
     }
     val range = if (rangeIdx in RANGES.indices) RANGES[rangeIdx] else autoR
@@ -197,12 +204,19 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
     val sweep by sweepT.animateFloat(0f, 360f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "sweepAngle")
     val pulse by sweepT.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
 
-    val shownState = rememberUpdatedState(shown)
-    val headingState = rememberUpdatedState(heading)
-    val rangeState = rememberUpdatedState(range)
+    var pixels by remember { mutableStateOf(IntSize.Zero) }
+    var picker by remember { mutableStateOf<List<Device>?>(null) }
+    val density = LocalDensity.current.density
+    val middle = Offset(pixels.width / 2f, pixels.height / 2f)
+    val frame = remember(shown, heading, range, pixels, indoors, now) {
+        if (pixels.width < 50) emptyList() else geometry.frame(shown, heading, range, pixels.width.toFloat(), pixels.height.toFloat(), indoors, now / 500L)
+    }
+    val countPaint = remember(density) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; textSize = 11f * density }
+    }
 
-    val labelPaint = remember {
-        Paint().apply { isAntiAlias = true; textSize = 28f; color = Palette.text.toArgb(); typeface = Typeface.DEFAULT }
+    val labelPaint = remember(density) {
+        Paint().apply { isAntiAlias = true; textSize = 10f * density; color = Palette.text.toArgb(); typeface = Typeface.DEFAULT }
     }
     val ringPaint = remember {
         Paint().apply { isAntiAlias = true; textSize = 26f; color = Palette.green.copy(alpha = 0.7f).toArgb() }
@@ -211,12 +225,19 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         Paint().apply { isAntiAlias = true; textSize = 34f; color = Palette.red.toArgb(); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
     }
 
+    val points = remember(frame, view, middle, density, selected) {
+        markers(frame, view, middle, density * 27f).also {
+            placeLabels(it, labelPaint, middle, density * 13f, selected)
+        }
+    }
+    val pointState = rememberUpdatedState(points)
+    picker?.let { DevicePicker(it, { picker = null }, onOpen) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Signal Radar", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.green)
                 Text(
-                    "${shown.size} on radar · ${devices.size} seen · heading ${heading.toInt()}°",
+                    "${frame.size} on radar · ${devices.size} seen · heading ${heading.toInt()}°",
                     fontSize = 12.sp, color = Palette.muted,
                 )
             }
@@ -224,7 +245,7 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 listOfNotNull(
                     if (status.bleActive) "BLE" else null,
                     if (status.classicActive) "BT" else null,
-                    if (status.running) "Wi-Fi" else null,
+                    if (status.wifiActive) "Wi-Fi" else null,
                 ).joinToString(" · ").ifEmpty { "paused" },
                 fontSize = 12.sp, color = Palette.green,
             )
@@ -242,20 +263,26 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             }
         }
         Canvas(
-            Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).pointerInput(Unit) {
-                detectTapGestures { tap ->
-                    val w = size.width.toFloat()
-                    val h = size.height.toFloat()
-                    val radius = minOf(w, h) / 2f - 24f
-                    val blips = layout(shownState.value, headingState.value, rangeState.value, w / 2, h / 2, radius)
-                    val hit = blips.minByOrNull { (it.pos - tap).getDistance() }
-                    selected = if (hit != null && (hit.pos - tap).getDistance() < 70f) hit.d.key else null
+            Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).clipToBounds().testTag("radar")
+                .onSizeChanged { pixels = it; view = Viewport() }
+                .pointerInput(Unit) { navigateRadar({ view }, { view = it }) }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { tap ->
+                            val mid = Offset(size.width / 2f, size.height / 2f)
+                            view = if (view.zoom >= 8f) Viewport() else view.move(tap, Offset.Zero, 2f, mid)
+                        },
+                        onTap = { tap ->
+                            val choices = hits(pointState.value, tap, 22.dp.toPx())
+                            selected = choices.singleOrNull()?.key
+                            if (choices.size > 1) picker = choices
+                        }
+                    )
                 }
-            }
         ) {
-            val cx = size.width / 2
-            val cy = size.height / 2
-            val radius = minOf(size.width, size.height) / 2f - 24f
+            val cx = size.width / 2 + view.pan.x
+            val cy = size.height / 2 + view.pan.y
+            val radius = (minOf(size.width, size.height) / 2f - 24f) * view.zoom
             val center = Offset(cx, cy)
 
             drawCircle(
@@ -295,10 +322,8 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 "N", cx + (radius + 2f) * sin(nRad).toFloat(), cy - (radius + 2f) * cos(nRad).toFloat() + 12f, northPaint
             )
 
-            val blips = geometry.frame(shown, heading, range, size.width, size.height, indoors, now / 500L)
-            // brightness boost when the sweep passes over a blip
-            var labels = 0
-            for (b in blips) {
+            for (point in points) {
+                val b = point.anchor
                 val d = b.d
                 val isCruiser = d.category == CRUISER_CATEGORY
                 val threat = d.topFlag?.takeIf { it.confidence != Confidence.LOW }
@@ -313,12 +338,20 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
                 val age = (now - d.lastSeen) / 1000f
                 val alpha = if (d.source == Source.ALPR) 1f else (1f - age / 150f).coerceIn(0.25f, 1f)
                 val r = 7f + 9f * (d.smoothRssi?.let { Rssi.strength(it) } ?: 0.5f)
-                drawBlip(b, base, r, alpha, glow, threat != null || isCruiser, pulse, selected == d.key)
-                if (labels < 10 && (threat != null || isCruiser || selected == d.key || (d.smoothRssi ?: -100f) > -70f)) {
-                    labels++
-                    labelPaint.color = base.copy(alpha = alpha).toArgb()
-                    val name = d.name ?: d.vendor?.let { shortVendor(it) } ?: continue
-                    drawContext.canvas.nativeCanvas.drawText(name.take(18), b.pos.x + r + 4f, b.pos.y + 9f, labelPaint)
+                if (point.members.size > 1) {
+                    val label = point.members.size.toString()
+                    val radiusPx = 12.dp.toPx()
+                    drawCircle(Palette.surface2, radiusPx, b.pos)
+                    drawCircle(base, radiusPx, b.pos, style = Stroke(1.5.dp.toPx()))
+                    countPaint.color = Palette.text.toArgb()
+                    countPaint.textSize = (if (label.length > 3) 7f else if (label.length > 2) 9f else 11f) * density
+                    drawContext.canvas.nativeCanvas.drawText(label, b.pos.x, b.pos.y - (countPaint.ascent() + countPaint.descent()) / 2f, countPaint)
+                } else {
+                    drawBlip(b, base, r, alpha, glow, threat != null || isCruiser, pulse, selected == d.key)
+                    point.label?.let { label ->
+                        labelPaint.color = base.copy(alpha = alpha).toArgb()
+                        drawContext.canvas.nativeCanvas.drawText(label, point.baseline.x, point.baseline.y, labelPaint)
+                    }
                 }
             }
             // you
@@ -326,8 +359,22 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
             drawCircle(Palette.green.copy(alpha = 0.4f), 14f, center, style = Stroke(2f))
         }
 
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { view = view.move(middle, Offset.Zero, 0.5f, middle) }, enabled = view.zoom > 1f) { Text("−", fontSize = 22.sp) }
+            Text("%.1f×".format(java.util.Locale.US, view.zoom), color = Palette.green, modifier = Modifier.testTag("zoom"))
+            TextButton(onClick = { view = view.move(middle, Offset.Zero, 2f, middle) }, enabled = view.zoom < 8f) { Text("+", fontSize = 22.sp) }
+            TextButton(onClick = { view = Viewport() }) { Text("Reset") }
+            TextButton(onClick = { picker = active }, enabled = active.isNotEmpty()) { Text("All radios (${active.size})") }
+        }
+        Text(if (view.zoom > 1f) "Drag to pan · Tap a number to see every device there"
+             else "Pinch or double-tap to zoom · Tap a number to see devices",
+            fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Hollow dots show range only. Their direction is unknown.",
+            fontSize = 12.sp, color = Palette.amber, modifier = Modifier.padding(horizontal = 16.dp))
+
         // selected device card
-        val sel = shown.firstOrNull { it.key == selected } ?: devices.firstOrNull { it.key == selected }
+        val sel = shown.firstOrNull { it.key == selected }
         if (sel != null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Palette.surface2),
@@ -359,13 +406,13 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Range", color = Palette.muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterVertically))
             FilterChip(
-                selected = rangeIdx !in RANGES.indices, onClick = { rangeIdx = -1 },
+                selected = rangeIdx !in RANGES.indices, onClick = { rangeIdx = -1; view = Viewport() },
                 label = { Text("Auto" + if (rangeIdx !in RANGES.indices) " (${Rssi.formatRound(autoR)})" else "") },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
             )
             RANGES.forEachIndexed { i, r ->
                 FilterChip(
-                    selected = rangeIdx == i, onClick = { rangeIdx = i },
+                    selected = rangeIdx == i, onClick = { rangeIdx = i; view = Viewport() },
                     label = { Text(Rssi.formatRound(r)) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.greenDim),
                 )
