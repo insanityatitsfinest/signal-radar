@@ -54,7 +54,15 @@ data class Device(
     val calibrated: Boolean = false,
     /** The built-in 1 m estimate, kept so a calibration can be undone. */
     val defaultPower: Int = 0,
+    val bearingAt: Long = 0,
+    val signalAt: Long = lastSeen,
 ) {
+    fun audibleAt(now: Long): Boolean =
+        smoothRssi != null && now - signalAt in 0L..15_000L
+
+    fun bearingAtTime(now: Long): Float? =
+        estBearingDeg?.takeIf { now - bearingAt in 0L..120_000L && now - signalAt in 0L..30_000L }
+
     val displayName: String
         get() = name?.takeIf { it.isNotBlank() }
             ?: vendor?.let { "${shortVendor(it)} device" }
