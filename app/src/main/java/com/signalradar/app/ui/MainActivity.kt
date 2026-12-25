@@ -77,10 +77,13 @@ class MainActivity : ComponentActivity() {
 
     private var granted by mutableStateOf(false)
     private var started = false
+    private var limited by mutableStateOf(false)
 
     private val launcher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refresh()
-        if (granted && !started) startScanning()
+        limited = true
+        if (started) ScanEngine.stop()
+        startScanning()
     }
 
     private fun refresh() {
@@ -90,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private fun startScanning() {
         started = true
         ScanEngine.start()
+        if (AlprTracker.cams.value.isNotEmpty()) AlprTracker.startTracking(this)
         // Pull the ALPR camera map on open (fine-location granted) unless the user turned it off.
         // Only when we don't already have it, so returning from another app keeps the loaded list.
         if (Prefs.autoLoadAlpr(this) &&
@@ -103,34 +107,34 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ScanEngine.init(this)
         refresh()
         setContent {
             AppTheme {
-                if (granted) AppRoot() else PermissionScreen { launcher.launch(perms) }
+                if (granted || limited) AppRoot(granted) { launcher.launch(perms) }
+                else PermissionScreen({ launcher.launch(perms) }, { limited = true; startScanning() })
             }
         }
-        if (!granted) launcher.launch(perms)
     }
 
     override fun onStart() {
         super.onStart()
         refresh()
         Heading.start(this)
-        if (granted) startScanning()
+        if (granted || limited) startScanning()
     }
 
     override fun onStop() {
         super.onStop()
         Heading.stop()
+        AlprTracker.pause(this)
         ScanEngine.stop()
         started = false
     }
 }
 
 @Composable
-private fun PermissionScreen(onRequest: () -> Unit) {
+private fun PermissionScreen(onRequest: () -> Unit, onSkip: () -> Unit) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(28.dp),
         verticalArrangement = Arrangement.Center,
@@ -140,10 +144,11 @@ private fun PermissionScreen(onRequest: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text(
             "To find Bluetooth and Wi-Fi devices around you, Android requires the Nearby devices and " +
-                "Location permissions. Nothing leaves your phone — scans stay on the device.",
+                "Location permissions. The optional online map shares precise coordinates with external map servers. It starts off.",
             textAlign = TextAlign.Center, color = Palette.text,
         )
         Spacer(Modifier.height(20.dp))
+        Button(onClick = onSkip) { Text("Continue with available features") }
         Button(onClick = onRequest) { Text("Grant permissions") }
         Spacer(Modifier.height(12.dp))
         Text(
@@ -156,7 +161,7 @@ private fun PermissionScreen(onRequest: () -> Unit) {
 private enum class Tab(val label: String) { RADAR("Radar"), DEVICES("Devices"), THREATS("Threats"), TOOLS("Tools") }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -229,6 +234,7 @@ private fun AppRoot() {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                if (!fullAccess) InfoCard("Limited access", "Tap to enable missing Bluetooth or Wi-Fi permissions.", Palette.amber, onClick = request)
                 val warn = when {
                     !status.bluetoothOn -> "Bluetooth is off — turn it on to scan Bluetooth devices." to Settings.ACTION_BLUETOOTH_SETTINGS
                     !locationOn -> "Location is off — Android hides Wi-Fi and Bluetooth scan results until it's on." to Settings.ACTION_LOCATION_SOURCE_SETTINGS
