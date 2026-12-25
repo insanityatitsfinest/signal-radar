@@ -64,6 +64,8 @@ import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Heading
 import com.signalradar.app.scan.ScanEngine
 import kotlinx.coroutines.delay
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -77,6 +79,8 @@ class MainActivity : ComponentActivity() {
 
     private var granted by mutableStateOf(false)
     private var started = false
+    private var ready by mutableStateOf(false)
+    private var loadError by mutableStateOf(false)
     private var limited by mutableStateOf(false)
 
     private val launcher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -107,11 +111,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ScanEngine.init(this)
+        lifecycleScope.launch {
+            try {
+                Prefs.prepare(applicationContext)
+                ScanEngine.init(applicationContext)
+                ready = true
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && (granted || limited) && !started) startScanning()
+            } catch (e: java.io.IOException) { loadError = true }
+        }
         refresh()
         setContent {
             AppTheme {
-                if (granted || limited) AppRoot(granted) { launcher.launch(perms) }
+                if (loadError) Button(onClick = { recreate() }) { Text("Could not read settings. Retry") }
+                else if (!ready) Text("Opening Signal Radar…", modifier = Modifier.padding(32.dp))
+                else if (granted || limited) AppRoot(granted) { launcher.launch(perms) }
                 else PermissionScreen({ launcher.launch(perms) }, { limited = true; startScanning() })
             }
         }
@@ -121,7 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         refresh()
         Heading.start(this)
-        if (granted || limited) startScanning()
+        if (ready && (granted || limited) && !started) startScanning()
     }
 
     override fun onStop() {
@@ -234,6 +247,7 @@ private fun AppRoot(fullAccess: Boolean, request: () -> Unit) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                if (Prefs.failed.collectAsState().value) Text("Settings could not be saved. Check available storage.", color = Palette.amber)
                 if (!fullAccess) InfoCard("Limited access", "Tap to enable missing Bluetooth or Wi-Fi permissions.", Palette.amber, onClick = request)
                 val warn = when {
                     !status.bluetoothOn -> "Bluetooth is off — turn it on to scan Bluetooth devices." to Settings.ACTION_BLUETOOTH_SETTINGS

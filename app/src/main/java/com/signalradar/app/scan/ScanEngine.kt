@@ -55,6 +55,16 @@ object ScanEngine {
     private val recentTimes = HashMap<String, ArrayDeque<Long>>()
     val trusted = MutableStateFlow<Set<String>>(emptySet())
     val cooldown = MutableStateFlow(10)
+    val profile = MutableStateFlow("Home")
+    fun switchProfile(name: String) {
+        require(name in Prefs.profiles)
+        synchronized(lock) {
+            Prefs.setProfile(app, name)
+            trusted.value = Prefs.trusted(app)
+            alerted.clear()
+            profile.value = name
+        }
+    }
     fun trust(keys: Set<String>) {
         trusted.value = keys
         Prefs.setTrusted(app, keys)
@@ -79,7 +89,7 @@ object ScanEngine {
     fun setEco(enabled: Boolean) {
         if (enabled == eco.value) return
         eco.value = enabled
-        app.getSharedPreferences("signalradar", Context.MODE_PRIVATE).edit().putBoolean("eco", enabled).apply()
+        Prefs.setEco(app, enabled)
         if (running) {
             stopBle()
             startBle()
@@ -98,8 +108,8 @@ object ScanEngine {
     fun init(ctx: Context) {
         if (::app.isInitialized) return
         app = ctx.applicationContext
-        Prefs.forgetPassword(app)
-        eco.value = app.getSharedPreferences("signalradar", Context.MODE_PRIVATE).getBoolean("eco", false)
+        profile.value = Prefs.profile()
+        eco.value = Prefs.eco()
         trusted.value = Prefs.trusted(app)
         cooldown.value = Prefs.cooldown(app)
         Prefs.indoors(app).let { Rssi.indoors = it; indoors.value = it }
