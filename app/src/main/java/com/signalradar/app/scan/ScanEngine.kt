@@ -75,6 +75,16 @@ object ScanEngine {
     val newThreat: SharedFlow<Device> = _newThreat
 
     val classicEnabled = MutableStateFlow(true)
+    val eco = MutableStateFlow(false)
+    fun setEco(enabled: Boolean) {
+        if (enabled == eco.value) return
+        eco.value = enabled
+        app.getSharedPreferences("signalradar", Context.MODE_PRIVATE).edit().putBoolean("eco", enabled).apply()
+        if (running) {
+            stopBle()
+            startBle()
+        }
+    }
 
     /** Indoors / outdoors setting for the distance model; the UI watches this. */
     val indoors = MutableStateFlow(true)
@@ -89,6 +99,7 @@ object ScanEngine {
         if (::app.isInitialized) return
         app = ctx.applicationContext
         Prefs.forgetPassword(app)
+        eco.value = app.getSharedPreferences("signalradar", Context.MODE_PRIVATE).getBoolean("eco", false)
         trusted.value = Prefs.trusted(app)
         cooldown.value = Prefs.cooldown(app)
         Prefs.indoors(app).let { Rssi.indoors = it; indoors.value = it }
@@ -122,7 +133,7 @@ object ScanEngine {
             readWifi()
             while (isActive) {
                 requestWifiScan()
-                delay(30_000)
+                delay(if (eco.value) 60_000L else 30_000L)
             }
         }
         jobs += scope.launch { // restart BLE now and then; Android quietly degrades scans that run for 30+ min
@@ -320,7 +331,7 @@ object ScanEngine {
         }
         val scanner = a.bluetoothLeScanner ?: return
         val b = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(if (eco.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setReportDelay(0)
         if (a.isLeExtendedAdvertisingSupported) {
             b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
@@ -343,7 +354,9 @@ object ScanEngine {
         val dev = result.device ?: return
         val addr = dev.address ?: return
         val rec = result.scanRecord
-        val now = System.currentTimeMillis()
+        val lag = (SystemClock.elapsedRealtimeNanos() - result.timestampNanos).coerceAtLeast(0L) / 1_000_000L
+        if (!running || lag > 30_000L) return
+        val now = System.currentTimeMillis() - lag
         val name = rec?.deviceName?.takeIf { it.isNotBlank() } ?: safeName(dev)
 
         val randomized = if (Build.VERSION.SDK_INT >= 35) {
@@ -434,6 +447,7 @@ object ScanEngine {
         val key = "B:$addr"
         synchronized(lock) {
             val old = devices[key]
+            if (old != null && old.lastSeen > now) return
             val d = Device(
                 key = key, source = Source.BLE, address = addr, name = name ?: old?.name, vendor = vendor ?: old?.vendor,
                 category = category ?: old?.category ?: "BLE device",
