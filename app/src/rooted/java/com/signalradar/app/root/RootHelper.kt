@@ -1,5 +1,6 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.cleanText
 import android.system.Os
 import java.io.DataOutputStream
 import java.io.File

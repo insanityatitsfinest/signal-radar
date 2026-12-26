@@ -291,6 +291,9 @@ object ScanEngine {
         publish()
     }
 
+    /** For tools that watch on their own, like the HackRF: buzz for this one, within the usual limits. */
+    fun alert(d: Device) = synchronized(lock) { checkAlert(d) }
+
     private fun publish() {
         val now = System.currentTimeMillis()
         val snap = synchronized(lock) {

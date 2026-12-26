@@ -52,7 +52,7 @@ import com.signalradar.app.scan.Vendors
 import kotlinx.coroutines.launch
 
 @Composable
-fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}) {
+fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> Unit, onServer: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}, openHackRf: () -> Unit = {}, openAdapter: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val now = System.currentTimeMillis()
@@ -89,6 +89,8 @@ fun ToolsScreen(devices: List<Device>, onOpen: (String) -> Unit, onLens: () -> U
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { GattBanner(openGatt) }
+        item { HackRfBanner(openHackRf) }
+        item { WifiAdapterBanner(true, openAdapter) }
         item { Edition.Banner(openExtra) }
         item { ManufacturerDirectory() }
         item { GattDirectory() }

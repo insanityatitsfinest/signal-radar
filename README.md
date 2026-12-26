@@ -48,6 +48,45 @@ There's a second app, **Signal Radar Root**, for rooted phones only. It has its 
     distance and bearing.
   - *Lens finder*: flashlight + glint filter camera view; front camera for IR LEDs.
 
+## HackRF One
+
+Plug a HackRF One into the phone with a USB-C data cable and open the *HackRF One* card on the Radar, Devices or Tools screen. No root needed.
+On OnePlus phones, first turn on OTG in the phone's settings. The app only listens: it has no transmit mode, keeps the antenna port's power off,
+and doesn't decode sound, pictures or messages.
+
+- **Look around** sweeps 1 MHz to 6 GHz about once a second, or a smaller part faster, and lists every signal that stands out with its place, width,
+  strength and what usually lives there in the United States.
+- **Analog video** transmitters (wireless cameras, video senders, racing drones) are recognised by their line rhythm, 15,734 or 15,625 lines a second,
+  and show up under Threats. The picture isn't decoded.
+- **Compare two places**: save what's on the air in one place, and whatever is much stronger in the next one stands out.
+- **Walk towards it** follows one signal with a meter and a beeper, and turns the sensitivity down by itself when you get close.
+- **Wait for short signals** notes chirps near 315, 345, 390, 433 and 915 MHz: when, where, how long and how strong, never what was sent.
+
+Apart from analog video, what a signal is remains a guess from its place and shape, and the app says so. It can't find cameras that don't transmit, tell
+Wi-Fi gadgets apart, or measure distance. The sweep, video and chirp detection are tested against a simulated HackRF (`app/src/sharedTest`), which the
+emulator tests plug in over Android's real USB code.
+
+The USB requests follow Great Scott Gadgets' [libhackrf](https://github.com/greatscottgadgets/hackrf). The code here is separate.
+
+## USB Wi-Fi adapters
+
+Plug a USB Wi-Fi adapter into the phone and open the *USB Wi-Fi adapter* card (always on Tools, on Radar and Devices once one is plugged in). No root and no
+special kernel needed: the app brings its own drivers and talks to the adapter over Android's USB port.
+
+- **Works with** MT7612U (Alfa AWUS036ACM and others), RTL8812AU, RTL8811AU, RTL8821AU, RTL8188EUS, RTL8192EU and RTL8192CU. Other adapters are named, and the
+  app says that it can't use them.
+- **Hears** access points on 2.4 and 5 GHz, hidden ones too, and what a normal scan never shows: the gadgets using them, such as a camera busy on somebody's
+  Wi-Fi, the network names gadgets call out for, and floods of disconnect messages.
+- **Walk towards it**: open a device from the adapter and it stays on that channel, so the meter and beeper follow it live.
+- **Only listens.** The drivers have no code to send Wi-Fi frames, switch the adapter's automatic answers off or leave it without an address to answer for, and
+  hold the send queues where the chip has them. The app looks at the start of each frame (who, how strong, what kind, and network names), and keeps none of the rest.
+
+The drivers are tested against simulated adapters (`app/src/sharedTest`): what they write matches, step by step, what the Linux and FreeBSD drivers write to the
+same simulated adapter, apart from the steps that are only about sending. The emulator tests also plug a simulated MT7612U in over Android's real USB code.
+
+MediaTek's program for the MT7612U ships unchanged with the app. Its terms, and those of the Linux and FreeBSD drivers the register values come from, are in
+[`LICENSE.txt`](app/src/main/resources/wifi/LICENSE.txt) and in the app under *Licences* on the adapter's screen.
+
 ## Profiles, saved scans and reports
 
 1. Open History and select Home, Work or Vehicle, or create a profile. Device names and trusted IDs belong to that profile. Open a device to name it or mute its alerts. A rotating address can break the association.
@@ -69,7 +108,7 @@ Existing trusted IDs move to Home. Settings use DataStore. Scans, comparisons an
 people who studied the device, listed in `GattMakers.kt`. They aren't confirmed by the maker, and the app says so.
 
 ## Limits (phone hardware)
-- Apps can't put a phone's Wi-Fi in monitor mode, so they can't see Wi-Fi *clients* or probe requests — only access points
+- Apps can't put a phone's own Wi-Fi in monitor mode, so without a USB adapter they can't see Wi-Fi *clients* or probe requests, only access points
   and Bluetooth advertisers. Newer Flock firmware is mostly radio-silent, which is why the ALPR map is included.
 - Android allows 4 Wi-Fi scans per 2 minutes per app. Turn off *Developer options → Wi-Fi scan throttling* for faster
   Wi-Fi updates.
@@ -93,7 +132,7 @@ Everything is put back when a tool stops or the app closes. If the phone restart
 
 Passive listening with the phone's own chip needs a kernel whose Qualcomm Wi-Fi driver allows it (`/sys/module/wlan/parameters/con_mode`). The
 Snapdragon 865 phones' QCA6390 can do it, but many kernels hear one channel only or nothing, and a wrong one can restart the phone. The app checks and
-says so first. USB Wi-Fi adapters need a kernel with their driver.
+says so first. For most phones a [USB Wi-Fi adapter](#usb-wi-fi-adapters) is the easier way.
 
 Root runs one small helper (`RootHelper.kt`) that knows a fixed list of jobs and takes only fixed words and numbers, so nothing heard over the air
 can end up in a root command.

@@ -1,5 +1,6 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.cleanText
 import com.signalradar.app.scan.GattCatalog
 import com.signalradar.app.scan.Vendors
 

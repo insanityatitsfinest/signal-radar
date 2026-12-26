@@ -5,6 +5,7 @@ set -u
 mkdir -p out
 PKG=com.signalradar.app.rooted
 
+bash .github/scripts/fake-hackrf.sh rooted; HACKRF=$(cat out/hackrf)
 adb root; sleep 3; adb wait-for-device
 adb shell setenforce 0            # the stand-in needs it; Magisk brings its own rules on a real phone
 cat > out/su <<'SU'
@@ -27,14 +28,19 @@ GADGET_PID=$!
 for i in $(seq 15); do sleep 2; grep -q "GADGET ready" out/gadget.log && break; done
 adb logcat -c
 
-./gradlew connectedRootedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.package=com.signalradar.app.root \
+adb logcat -G 16M
+# A test that hangs is stopped and named, instead of taking the whole run with it.
+timeout 1200 ./gradlew connectedRootedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.package=com.signalradar.app.root,com.signalradar.app.sdr,com.signalradar.app.wifi \
+  -Pandroid.testInstrumentationRunnerArguments.hackrf=$HACKRF -Pandroid.testInstrumentationRunnerArguments.timeout_msec=240000 \
   -Pandroid.testInstrumentationRunnerArguments.su=/data/local/tmp/su > out/connected-tests.log 2>&1
 TESTS=$?
+[ $TESTS -eq 0 ] || adb logcat -d -s TestRunner | grep -E 'started|finished|failed' | tail -12
 echo "connectedRootedDebugAndroidTest exit: $TESTS" | tee out/summary.txt
 grep -E "Tests on|tests completed|FAILED|Finished|BUILD|^e: " out/connected-tests.log | tail -20
 cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
-adb logcat -d -s System.out | grep ROOTTEST | cut -c1-1500
+adb logcat -d -s System.out | grep -E 'ROOTTEST|HACKRFTEST|WIFITEST' | cut -c1-1500
 adb logcat -d > out/logcat.txt
+adb shell cat /data/local/tmp/fake-hackrf.log | tail -150
 adb shell cat /data/local/tmp/nc.log | tail -5
 python3 - <<'PY'
 import glob, xml.etree.ElementTree as ET

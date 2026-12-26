@@ -1,5 +1,8 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.AirFrames
+import com.signalradar.app.wifi.cleanText
+
 /** Reads the outside of the phone's own network packets: who talks to whom, and the names they give. Contents are ignored. */
 class NetTraffic(private val myAddresses: () -> Set<String> = { emptySet() }) {
     /** A server or device the phone exchanged data with. */

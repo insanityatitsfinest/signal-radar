@@ -1,5 +1,6 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.cleanText
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -32,8 +32,8 @@ class PhoneCheck(private val facts: List<List<String>>) {
             else -> Verdict(Fit.NO, "This kernel has no way to listen. A kernel made for it (such as a NetHunter one for your exact phone and ROM) adds it.")
         }
         Tool.USB -> Verdict(Fit.YES, when {
-            option("USB_SERIAL_CP210X") == "yes" && option("MAC80211") == "no" -> "ESP32 boards and sniffer sticks work. USB Wi-Fi adapters need a different kernel."
-            option("MAC80211") == "yes" -> "Your kernel can also run some USB Wi-Fi adapters."
+            option("USB_SERIAL_CP210X") == "yes" && option("MAC80211") == "no" -> "ESP32 boards and sniffer sticks work. For USB Wi-Fi adapters the app brings its own drivers: see USB Wi-Fi adapter in Tools."
+            option("MAC80211") == "yes" -> "Your kernel can run some USB Wi-Fi adapters by itself. The app brings drivers for more: see USB Wi-Fi adapter in Tools."
             else -> "Shows what your kernel can use."
         })
     }

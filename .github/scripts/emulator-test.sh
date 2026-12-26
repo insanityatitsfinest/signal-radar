@@ -4,6 +4,7 @@ set -u
 mkdir -p out
 PKG=com.signalradar.app
 
+bash .github/scripts/fake-hackrf.sh standard; HACKRF=$(cat out/hackrf)
 adb shell cmd location set-location-enabled true || true
 adb shell svc bluetooth enable || true
 # The emulator's own home screen often stalls. Keep its warning from covering the app.
@@ -15,14 +16,18 @@ GADGET=false
 for i in $(seq 15); do sleep 2; grep -q "GADGET ready" out/gadget.log && GADGET=true && break; done
 echo "pretend gadget running: $GADGET"; [ $GADGET = false ] && tail -5 out/gadget.log
 
-./gradlew connectedStandardDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.gadget=$GADGET > out/connected-tests.log 2>&1
+adb logcat -G 16M
+# A test that hangs is stopped and named, instead of taking the whole run with it.
+timeout 1200 ./gradlew connectedStandardDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.gadget=$GADGET -Pandroid.testInstrumentationRunnerArguments.hackrf=$HACKRF -Pandroid.testInstrumentationRunnerArguments.timeout_msec=240000 > out/connected-tests.log 2>&1
 TESTS=$?
+[ $TESTS -eq 0 ] || adb logcat -d -s TestRunner | grep -E 'started|finished|failed' | tail -12
 echo "connectedStandardDebugAndroidTest exit: $TESTS" | tee out/summary.txt
 grep -E "Tests on|tests completed|FAILED|Finished|BUILD" out/connected-tests.log | tail -15
 cp -r app/build/reports/androidTests/connected out/test-report 2>/dev/null || true
 kill $GADGET_PID 2>/dev/null; grep GADGET out/gadget.log | sort | uniq -c
 # What the connection tests did, from the emulator's own log.
-adb logcat -d -s System.out | grep REALGATT | cut -c1-1500
+adb logcat -d -s System.out | grep -E 'REALGATT|HACKRFTEST|WIFITEST' | cut -c1-1500
+adb shell cat /data/local/tmp/fake-hackrf.log | tail -150
 # Which test failed and why, readable straight from the log.
 [ $TESTS -ne 0 ] && grep -E "^e: " out/connected-tests.log | head
 [ $TESTS -ne 0 ] && python3 - <<'PY'
