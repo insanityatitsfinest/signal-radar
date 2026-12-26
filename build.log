@@ -1,0 +1,492 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:buildKotlinToolingMetadata
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preStandardReleaseBuild UP-TO-DATE
+> Task :app:generateStandardReleaseResValues
+> Task :app:checkStandardReleaseAarMetadata
+> Task :app:mapStandardReleaseSourceSetPaths
+> Task :app:generateStandardReleaseResources
+> Task :app:packageStandardReleaseResources
+> Task :app:createStandardReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksStandardRelease
+> Task :app:parseStandardReleaseLocalResources
+> Task :app:mergeStandardReleaseResources
+
+> Task :app:processStandardReleaseMainManifest
+/home/runner/work/signal-radar/signal-radar/app/src/main/AndroidManifest.xml:29:5-91 Warning:
+	uses-permission#android.permission.RECORD_AUDIO was tagged at AndroidManifest.xml:29 to remove other declarations but no other declaration present
+/home/runner/work/signal-radar/signal-radar/app/src/main/AndroidManifest.xml:30:5-95 Warning:
+	uses-permission#android.permission.READ_PHONE_STATE was tagged at AndroidManifest.xml:30 to remove other declarations but no other declaration present
+
+> Task :app:processStandardReleaseManifest
+> Task :app:processStandardReleaseManifestForPackage
+> Task :app:javaPreCompileStandardRelease
+> Task :app:preStandardReleaseUnitTestBuild UP-TO-DATE
+> Task :app:preRootedReleaseBuild UP-TO-DATE
+> Task :app:javaPreCompileStandardReleaseUnitTest
+> Task :app:checkRootedReleaseAarMetadata
+> Task :app:generateRootedReleaseResValues
+> Task :app:mapRootedReleaseSourceSetPaths
+> Task :app:generateRootedReleaseResources
+> Task :app:processStandardReleaseResources
+> Task :app:mergeRootedReleaseResources
+> Task :app:packageRootedReleaseResources
+> Task :app:createRootedReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRootedRelease
+> Task :app:parseRootedReleaseLocalResources
+
+> Task :app:processRootedReleaseMainManifest
+/home/runner/work/signal-radar/signal-radar/app/src/rooted/AndroidManifest.xml Warning:
+	uses-permission#android.permission.RECORD_AUDIO was tagged at AndroidManifest.xml:0 to remove other declarations but no other declaration present
+/home/runner/work/signal-radar/signal-radar/app/src/rooted/AndroidManifest.xml Warning:
+	uses-permission#android.permission.READ_PHONE_STATE was tagged at AndroidManifest.xml:0 to remove other declarations but no other declaration present
+
+> Task :app:processRootedReleaseManifest
+> Task :app:preRootedReleaseUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileRootedRelease
+> Task :app:javaPreCompileRootedReleaseUnitTest
+> Task :app:mergeRootedReleaseJniLibFolders
+> Task :app:processRootedReleaseManifestForPackage
+> Task :app:mergeRootedReleaseNativeLibs
+
+> Task :app:stripRootedReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libsurface_util_jni.so.
+
+> Task :app:extractRootedReleaseNativeSymbolTables
+> Task :app:mergeRootedReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:desugarRootedReleaseFileDependencies
+> Task :app:mergeRootedReleaseStartupProfile
+> Task :app:checkRootedReleaseDuplicateClasses
+> Task :app:mergeRootedReleaseArtProfile
+> Task :app:mergeRootedReleaseShaders
+> Task :app:compileRootedReleaseShaders NO-SOURCE
+> Task :app:generateRootedReleaseAssets UP-TO-DATE
+> Task :app:processRootedReleaseResources
+> Task :app:mergeRootedReleaseAssets
+> Task :app:compressRootedReleaseAssets
+> Task :app:mergeExtDexRootedRelease
+> Task :app:extractRootedReleaseVersionControlInfo
+> Task :app:collectRootedReleaseDependencies
+> Task :app:sdkRootedReleaseDependencyData
+> Task :app:validateSigningRootedRelease
+> Task :app:writeRootedReleaseAppMetadata
+> Task :app:writeRootedReleaseSigningConfigVersions
+> Task :app:mergeStandardReleaseJniLibFolders
+> Task :app:optimizeRootedReleaseResources
+> Task :app:mergeStandardReleaseNativeLibs
+> Task :app:checkStandardReleaseDuplicateClasses
+> Task :app:desugarStandardReleaseFileDependencies
+> Task :app:mergeStandardReleaseStartupProfile
+
+> Task :app:stripStandardReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libsurface_util_jni.so.
+
+> Task :app:extractStandardReleaseNativeSymbolTables
+> Task :app:mergeStandardReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:kspRootedReleaseKotlin
+> Task :app:mergeStandardReleaseArtProfile
+> Task :app:kspStandardReleaseKotlin
+> Task :app:mergeStandardReleaseShaders
+> Task :app:compileStandardReleaseShaders NO-SOURCE
+> Task :app:generateStandardReleaseAssets UP-TO-DATE
+> Task :app:mergeStandardReleaseAssets
+> Task :app:compressStandardReleaseAssets
+> Task :app:extractStandardReleaseVersionControlInfo
+> Task :app:mergeExtDexStandardRelease
+> Task :app:collectStandardReleaseDependencies
+> Task :app:sdkStandardReleaseDependencyData
+> Task :app:validateSigningStandardRelease
+> Task :app:optimizeStandardReleaseResources
+> Task :app:writeStandardReleaseAppMetadata
+> Task :app:writeStandardReleaseSigningConfigVersions
+> Task :app:compileRootedReleaseKotlin
+> Task :app:compileStandardReleaseKotlin
+w: file:///home/runner/work/signal-radar/signal-radar/app/src/main/java/com/signalradar/app/scan/ScanEngine.kt:978:34 'field SSID: String!' is deprecated. Deprecated in Java.
+
+> Task :app:compileStandardReleaseJavaWithJavac NO-SOURCE
+> Task :app:processStandardReleaseJavaRes
+
+> Task :app:compileRootedReleaseKotlin
+w: file:///home/runner/work/signal-radar/signal-radar/app/src/main/java/com/signalradar/app/scan/ScanEngine.kt:978:34 'field SSID: String!' is deprecated. Deprecated in Java.
+
+> Task :app:bundleStandardReleaseClassesToCompileJar
+> Task :app:bundleStandardReleaseClassesToRuntimeJar
+> Task :app:dexBuilderStandardRelease
+> Task :app:compileRootedReleaseJavaWithJavac NO-SOURCE
+> Task :app:processRootedReleaseJavaRes
+> Task :app:bundleRootedReleaseClassesToCompileJar
+> Task :app:bundleRootedReleaseClassesToRuntimeJar
+> Task :app:kspStandardReleaseUnitTestKotlin
+> Task :app:dexBuilderRootedRelease
+> Task :app:kspRootedReleaseUnitTestKotlin
+> Task :app:mergeRootedReleaseGlobalSynthetics
+> Task :app:compileStandardReleaseUnitTestKotlin
+> Task :app:compileStandardReleaseUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processStandardReleaseUnitTestJavaRes
+
+> Task :app:testStandardReleaseUnitTest
+
+AdvertisementTest > characteristicListKeepsDuplicateInstances PASSED
+
+AdvertisementTest > unpairedBroadcastsShowOnlyServiceIds PASSED
+
+JournalTest > promptExcludesRadioAndUserText PASSED
+
+JournalTest > onlyFreshLocalRadios PASSED
+
+JournalTest > pairingRoundTripAndMalformedInputs PASSED
+
+JournalTest > csvEscapesUntrustedTextAndPreservesNumbers PASSED
+
+JournalTest > compareByIdEvenAfterRename PASSED
+
+RadarZoomTest > focusClampAndReset PASSED
+
+RadarZoomTest > denseGroupsKeepEveryKey PASSED
+
+RadarZoomTest > splitAtZoomAndPickAfterPan PASSED
+
+ClassifierTest > cameraAndPoliceMakersStillFlagged PASSED
+
+> Task :app:mergeRootedReleaseJavaResource
+> Task :app:compileRootedReleaseUnitTestKotlin
+> Task :app:mergeDexRootedRelease
+
+> Task :app:testStandardReleaseUnitTest
+
+ClassifierTest > bundledMakerListsHaveFewCameraHits PASSED
+
+ClassifierTest > everydayMakersAreNotFlagged PASSED
+
+ClassifierTest > brandNamesMustStartAWord PASSED
+
+GattAccessTest > lowEnergyDevicesOpenUnlessTheyOnlyBroadcast PASSED
+
+GattAccessTest > classicOnlyDevicesSayWhy PASSED
+
+GattAccessTest > otherSignalsHaveNoGatt PASSED
+
+GattTextTest > unknownValuesGetGuesses PASSED
+
+GattTextTest > peakProLayoutHasNoBareCodes PASSED
+
+GattTextTest > placeholdersAreNotNames PASSED
+
+GattTextTest > codesAreExplainedOrCalledPrivate PASSED
+
+GattTextTest > valuesReadAsText PASSED
+
+GattToolsTest > typedValuesBecomeBytes PASSED
+
+GattToolsTest > notesExplainPrivateItems PASSED
+
+GattToolsTest > riskyItemsGetTheStrongWarning PASSED
+
+GattToolsTest > broadcastsReadInPlainWords PASSED
+
+GattToolsTest > liveReadings PASSED
+
+RadioNameTest > pairedNameAndFallback PASSED
+
+RadioNameTest > standardUuidOnly PASSED
+
+RadioNameTest > knownServiceNamesTheMakerWithoutConnecting PASSED
+
+RadioNameTest > makerModelAndTypeFromTheDevice PASSED
+
+RadioNameTest > learnedSurvivesStorage PASSED
+
+RadioNameTest > samePublicAddressOnly PASSED
+
+RssiTest > indoorsReadsCloserThanOutdoors PASSED
+
+RssiTest > rangesAreRound PASSED
+
+RssiTest > ringLabels PASSED
+
+RssiTest > oneMetreAtMeasuredPower PASSED
+
+SignalQualityTest > radarFrameReplay PASSED
+
+SignalQualityTest > timeRadarGeometry STANDARD_OUT
+    RADAR_REPLAY frames=600 devices=120 uncachedNs=5701196 cachedNs=1043120
+
+SignalQualityTest > timeRadarGeometry PASSED
+
+SignalQualityTest > acceptDistinctPeakIncludingNorth PASSED
+
+SignalQualityTest > oneObservationCannotPopulateACircle PASSED
+
+SignalQualityTest > rejectFlatAndNoisyCircles PASSED
+
+SignalQualityTest > staleSignalCannotDriveBeeperOrBearing PASSED
+
+EngineTest > waitsForShortSignals PASSED
+
+EngineTest > everythingAtOnceKeepsUp PASSED
+
+EngineTest > meterRisesWhileWalkingCloser PASSED
+
+EngineTest > findsTheCameraByItselfAndWhatIsNewInAnotherRoom PASSED
+
+EngineTest > saysSoWhenTheCableIsPulled PASSED
+
+HackRfTest > emptyAirStaysEmpty PASSED
+
+HackRfTest > knowsAnalogVideoFromEverythingElse PASSED
+
+HackRfTest > quietPlaceMakesNoChirps PASSED
+
+HackRfTest > digitalRhythmsArentVideo PASSED
+
+HackRfTest > opensSafelyAndOnlyListens PASSED
+
+HackRfTest > homingFollowsTheStrengthEvenWhenTheGainChanges PASSED
+
+HackRfTest > sweepPutsSignalsWhereTheyAre PASSED
+
+HackRfTest > severalStretchesAndWideSignals PASSED
+
+HackRfTest > bandsFollowOnFromEachOther PASSED
+
+HackRfTest > mirrorImagesOfStrongSignalsArentReported PASSED
+
+HackRfTest > shortSignalsAreTimedGroupedAndNamed PASSED
+
+WifiAdapterTest > mt7612uOnlyPassesOnWholeUndamagedFrames PASSED
+
+WifiAdapterTest > mt7612uStrengthUsesTheMakersCorrections PASSED
+
+WifiAdapterTest > mt7612uTurnsAwayAnotherChipAndNoticesUnplugging PASSED
+
+WifiAdapterTest > adaptersAreToldApart PASSED
+
+WifiAdapterTest > mt7612uListensAgainAfterARest PASSED
+
+WifiAdapterTest > mt7612uGetsGoingAgainAfterAnAppWasStoppedHalfway PASSED
+
+WifiAdapterTest > mediatekFilesAreUnchanged PASSED
+
+WifiAdapterTest > realtekFramesComeOutWithTheirStrength PASSED
+
+WifiAdapterTest > realtekChipsGetWhatFreeBsdsDriverGivesThem PASSED
+
+WifiAdapterTest > mt7612uDoesWhatTheLinuxDriverDoes PASSED
+
+WifiAdapterTest > androidKnowsTheSameAdapters PASSED
+
+> Task :app:compileRootedReleaseUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processRootedReleaseUnitTestJavaRes
+
+> Task :app:testRootedReleaseUnitTest
+
+AdvertisementTest > characteristicListKeepsDuplicateInstances PASSED
+
+AdvertisementTest > unpairedBroadcastsShowOnlyServiceIds PASSED
+
+JournalTest > promptExcludesRadioAndUserText PASSED
+
+JournalTest > onlyFreshLocalRadios PASSED
+
+JournalTest > pairingRoundTripAndMalformedInputs PASSED
+
+JournalTest > csvEscapesUntrustedTextAndPreservesNumbers PASSED
+
+JournalTest > compareByIdEvenAfterRename PASSED
+
+RadarZoomTest > focusClampAndReset PASSED
+
+RadarZoomTest > denseGroupsKeepEveryKey PASSED
+
+RadarZoomTest > splitAtZoomAndPickAfterPan PASSED
+
+AirFramesTest > readsSeveralAntennaFields PASSED
+
+AirFramesTest > noticesAFloodOfDisconnects PASSED
+
+AirFramesTest > namesCantCarryTricks PASSED
+
+AirFramesTest > readsABeacon PASSED
+
+AirFramesTest > dataIsCutAfterItsAddresses PASSED
+
+AirFramesTest > mapLinksGadgetsToTheirNetwork PASSED
+
+AirFramesTest > skipsDamagedAndCutFrames PASSED
+
+HciTest > serialNumbersStayCovered PASSED
+
+HciTest > logComesInPieces PASSED
+
+HciTest > countsBroadcasts PASSED
+
+HciTest > usesAndroidsOwnListOfItems PASSED
+
+HciTest > keysAreBlanked PASSED
+
+HciTest > tellsTheStoryOfAValue PASSED
+
+HciTest > cutMessagesNeverCrash PASSED
+
+HciTest > longValuesArriveInParts PASSED
+
+NetTrafficTest > strangePacketsNeverCrash PASSED
+
+NetTrafficTest > findsGadgetsThatAnnounceThemselves PASSED
+
+NetTrafficTest > namesAServerFromItsLookup PASSED
+
+NetTrafficTest > namesAServerFromItsHello PASSED
+
+RootCommandTest > tellsADriverBuiltForListeningFromOneThatIsnt PASSED
+
+RootCommandTest > saysWhatToExpectFromThePhone PASSED
+
+RootCommandTest > driverMessagesRoundTrip PASSED
+
+RootCommandTest > onlyFixedWordsReachTheRootShell PASSED
+
+SavedFilesTest > keysNeverLeaveThePairingFile PASSED
+
+SavedFilesTest > readsAndroidsItemList PASSED
+
+ClassifierTest > cameraAndPoliceMakersStillFlagged PASSED
+
+ClassifierTest > bundledMakerListsHaveFewCameraHits PASSED
+
+ClassifierTest > everydayMakersAreNotFlagged PASSED
+
+ClassifierTest > brandNamesMustStartAWord PASSED
+
+GattAccessTest > lowEnergyDevicesOpenUnlessTheyOnlyBroadcast PASSED
+
+GattAccessTest > classicOnlyDevicesSayWhy PASSED
+
+GattAccessTest > otherSignalsHaveNoGatt PASSED
+
+GattTextTest > unknownValuesGetGuesses PASSED
+
+GattTextTest > peakProLayoutHasNoBareCodes PASSED
+
+GattTextTest > placeholdersAreNotNames PASSED
+
+GattTextTest > codesAreExplainedOrCalledPrivate PASSED
+
+GattTextTest > valuesReadAsText PASSED
+
+GattToolsTest > typedValuesBecomeBytes PASSED
+
+GattToolsTest > notesExplainPrivateItems PASSED
+
+GattToolsTest > riskyItemsGetTheStrongWarning PASSED
+
+GattToolsTest > broadcastsReadInPlainWords PASSED
+
+GattToolsTest > liveReadings PASSED
+
+RadioNameTest > pairedNameAndFallback PASSED
+
+RadioNameTest > standardUuidOnly PASSED
+
+RadioNameTest > knownServiceNamesTheMakerWithoutConnecting PASSED
+
+RadioNameTest > makerModelAndTypeFromTheDevice PASSED
+
+RadioNameTest > learnedSurvivesStorage PASSED
+
+RadioNameTest > samePublicAddressOnly PASSED
+
+RssiTest > indoorsReadsCloserThanOutdoors PASSED
+
+RssiTest > rangesAreRound PASSED
+
+RssiTest > ringLabels PASSED
+
+RssiTest > oneMetreAtMeasuredPower PASSED
+
+SignalQualityTest > radarFrameReplay PASSED
+
+SignalQualityTest > timeRadarGeometry STANDARD_OUT
+    RADAR_REPLAY frames=600 devices=120 uncachedNs=3701427 cachedNs=684905
+
+SignalQualityTest > timeRadarGeometry PASSED
+
+SignalQualityTest > acceptDistinctPeakIncludingNorth PASSED
+
+SignalQualityTest > oneObservationCannotPopulateACircle PASSED
+
+SignalQualityTest > rejectFlatAndNoisyCircles PASSED
+
+SignalQualityTest > staleSignalCannotDriveBeeperOrBearing PASSED
+
+EngineTest > waitsForShortSignals PASSED
+
+EngineTest > everythingAtOnceKeepsUp PASSED
+
+EngineTest > meterRisesWhileWalkingCloser PASSED
+
+EngineTest > findsTheCameraByItselfAndWhatIsNewInAnotherRoom PASSED
+
+EngineTest > saysSoWhenTheCableIsPulled PASSED
+
+HackRfTest > emptyAirStaysEmpty PASSED
+
+HackRfTest > knowsAnalogVideoFromEverythingElse PASSED
+
+HackRfTest > quietPlaceMakesNoChirps PASSED
+
+HackRfTest > digitalRhythmsArentVideo PASSED
+
+HackRfTest > opensSafelyAndOnlyListens PASSED
+
+HackRfTest > homingFollowsTheStrengthEvenWhenTheGainChanges PASSED
+
+HackRfTest > sweepPutsSignalsWhereTheyAre PASSED
+
+HackRfTest > severalStretchesAndWideSignals PASSED
+
+HackRfTest > bandsFollowOnFromEachOther PASSED
+
+HackRfTest > mirrorImagesOfStrongSignalsArentReported PASSED
+
+HackRfTest > shortSignalsAreTimedGroupedAndNamed PASSED
+
+WifiAdapterTest > mt7612uOnlyPassesOnWholeUndamagedFrames PASSED
+
+WifiAdapterTest > mt7612uStrengthUsesTheMakersCorrections PASSED
+
+WifiAdapterTest > mt7612uTurnsAwayAnotherChipAndNoticesUnplugging PASSED
+
+WifiAdapterTest > adaptersAreToldApart PASSED
+
+WifiAdapterTest > mt7612uListensAgainAfterARest PASSED
+
+WifiAdapterTest > mt7612uGetsGoingAgainAfterAnAppWasStoppedHalfway PASSED
+
+WifiAdapterTest > mediatekFilesAreUnchanged PASSED
+
+WifiAdapterTest > realtekFramesComeOutWithTheirStrength PASSED
+
+WifiAdapterTest > realtekChipsGetWhatFreeBsdsDriverGivesThem PASSED
+
+WifiAdapterTest > mt7612uDoesWhatTheLinuxDriverDoes PASSED
+
+WifiAdapterTest > androidKnowsTheSameAdapters PASSED
+
+> Task :app:mergeStandardReleaseGlobalSynthetics
+> Task :app:mergeStandardReleaseJavaResource
+> Task :app:compileRootedReleaseArtProfile
+> Task :app:packageRootedRelease
+> Task :app:createRootedReleaseApkListingFileRedirect
+> Task :app:assembleRootedRelease
+> Task :app:mergeDexStandardRelease
+> Task :app:compileStandardReleaseArtProfile
+> Task :app:packageStandardRelease
+> Task :app:createStandardReleaseApkListingFileRedirect
+> Task :app:assembleStandardRelease
+> Task :app:assembleRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1798277553968.json
+
+BUILD SUCCESSFUL in 3m 35s
+101 actionable tasks: 101 executed
