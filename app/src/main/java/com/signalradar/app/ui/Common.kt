@@ -51,6 +51,7 @@ object Palette {
     val lan = Color(0xFFC77DFF)
     val alpr = Color(0xFFFF8A3D)
     val pineapple = Color(0xFF00E5A8)
+    val hackrf = Color(0xFFFF7AC6)
     val red = Color(0xFFFF4D4D)
     val amber = Color(0xFFFFB020)
 }
@@ -75,10 +76,11 @@ val AppColors = darkColorScheme(
 fun sourceColor(s: Source) = when (s) {
     Source.BLE -> Palette.ble
     Source.CLASSIC -> Palette.classic
-    Source.WIFI -> Palette.wifi
+    Source.WIFI, Source.ADAPTER -> Palette.wifi
     Source.LAN -> Palette.lan
     Source.ALPR -> Palette.alpr
     Source.PINEAPPLE, Source.MONITOR -> Palette.pineapple
+    Source.HACKRF -> Palette.hackrf
 }
 
 fun confColor(c: Confidence) = when (c) {
@@ -161,7 +163,7 @@ fun DeviceRow(d: Device, now: Long, onClick: () -> Unit) {
                     }
                 }
                 Text(
-                    if (d.isStale) "not heard lately" else Rssi.formatRange(d.freshDistanceM, d.distanceIsMeasured),
+                    if (d.isStale) "not heard lately" else if (d.source == Source.HACKRF) "Open" else Rssi.formatRange(d.freshDistanceM, d.distanceIsMeasured),
                     fontSize = 12.sp, color = if (d.isStale) Palette.muted else Palette.text,
                 )
                 if (d.source != Source.ALPR && d.source != Source.LAN) {

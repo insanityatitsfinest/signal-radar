@@ -61,6 +61,12 @@ android {
         }
     }
 
+    // The pretend HackRF that tests on the computer and on the emulator both use. It's never part of the app.
+    sourceSets {
+        getByName("test").java.srcDir("src/sharedTest/java")
+        getByName("androidTest").java.srcDir("src/sharedTest/java")
+    }
+
     // Release builds used to be debug builds, which never ran lint. Keep it from blocking a build.
     lint {
         checkReleaseBuilds = false

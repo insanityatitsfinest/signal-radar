@@ -7,6 +7,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
@@ -64,6 +65,8 @@ import com.signalradar.app.scan.Confidence
 import com.signalradar.app.scan.Heading
 import com.signalradar.app.scan.ScanEngine
 import com.signalradar.app.scan.Source
+import com.signalradar.app.sdr.HackRfRadio
+import com.signalradar.app.wifi.WifiRadio
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -112,6 +115,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        HackRfRadio.init(this); WifiRadio.init(this)
+        if (savedInstanceState == null) plugged(intent)
         lifecycleScope.launch {
             try {
                 Prefs.prepare(applicationContext)
@@ -131,8 +136,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Android opens the app when a HackRF or a Wi-Fi adapter is plugged in, if the user picks it for that. */
+    private fun plugged(i: Intent?) {
+        if (i?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        val d = androidx.core.content.IntentCompat.getParcelableExtra(i, UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java)
+        if (d != null && WifiRadio.isAdapter(d)) WifiRadio.openedByPlug() else HackRfRadio.openedByPlug()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        plugged(intent)
+    }
+
     override fun onStart() {
         super.onStart()
+        HackRfRadio.resume(); WifiRadio.resume()
         refresh()
         ScanEngine.setBackground(false)
         Heading.start(this)
@@ -142,6 +160,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         Heading.stop()
+        if (!isChangingConfigurations) { HackRfRadio.pause(); WifiRadio.pause() }
         AlprTracker.pause(this)
         if (Edition.scansInBackground()) ScanEngine.setBackground(true) else ScanEngine.stop()
         started = false
@@ -190,6 +209,15 @@ internal fun AppRoot(
     var gattOpen by rememberSaveable { mutableStateOf(false) }
     var serverOpen by rememberSaveable { mutableStateOf(false) }
     var extraOpen by rememberSaveable { mutableStateOf(false) }
+    var hackRfOpen by rememberSaveable { mutableStateOf(false) }
+    var adapterOpen by rememberSaveable { mutableStateOf(false) }
+    // Plugging the HackRF or a Wi-Fi adapter in opens its screen, whatever was showing.
+    val plugs by HackRfRadio.opened.collectAsState()
+    var plugsSeen by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(plugs) { if (plugs > plugsSeen) { hackRfOpen = true; adapterOpen = false; detailKey = null; lensOpen = false; explore = null }; plugsSeen = plugs }
+    val adapterPlugs by WifiRadio.opened.collectAsState()
+    var adapterPlugsSeen by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(adapterPlugs) { if (adapterPlugs > adapterPlugsSeen) { adapterOpen = true; hackRfOpen = false; detailKey = null; lensOpen = false; explore = null }; adapterPlugsSeen = adapterPlugs }
     // Opening a device replaces the whole screen, and so does changing tabs. This keeps each tab's
     // filter, search text, sort order and scroll position until you come back to it.
     val screens = rememberSaveableStateHolder()
@@ -219,7 +247,7 @@ internal fun AppRoot(
         }
     }
 
-    BackHandler(enabled = (detailKey != null && explore == null) || lensOpen) { // the GATT and phone-as-device screens close themselves
+    BackHandler(enabled = (detailKey != null && explore == null && !hackRfOpen) || lensOpen) { // the GATT, HackRF and phone-as-device screens close themselves
         if (lensOpen) lensOpen = false else detailKey = null
     }
 
@@ -250,10 +278,20 @@ internal fun AppRoot(
         return
     }
     val dk = detailKey
+    val signal = dk?.takeIf { it.startsWith(HackRfRadio.KEY) }?.removePrefix(HackRfRadio.KEY)?.toIntOrNull()
+    if (hackRfOpen || signal != null) {
+        screens.SaveableStateProvider("hackrf ${signal ?: ""}") { HackRfScreen(signal) { hackRfOpen = false; if (signal != null) detailKey = null } }
+        return
+    }
+    LaunchedEffect(dk) { WifiRadio.follow(dk?.takeIf { it.startsWith(WifiRadio.KEY) }?.removePrefix(WifiRadio.KEY)) }
     if (dk != null) {
         screens.SaveableStateProvider("detail $dk") {
             DetailScreen(dk, devices, onExplore = { exploreName = null; explore = it }, onBack = { detailKey = null })
         }
+        return
+    }
+    if (adapterOpen) {
+        screens.SaveableStateProvider("adapter") { WifiAdapterScreen(open = { detailKey = WifiRadio.KEY + it }) { adapterOpen = false } }
         return
     }
     if (gattOpen) {
@@ -306,10 +344,10 @@ internal fun AppRoot(
                     val current = Tab.entries[tab]
                     screens.SaveableStateProvider(current.name) { when (current) {
                         Tab.HISTORY -> HistoryScreen(journal, devices)
-                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true })
-                        Tab.DEVICES -> DevicesScreen(devices, openGatt = { gattOpen = true }, onOpen = { detailKey = it })
+                        Tab.RADAR -> RadarScreen(devices, onOpen = { detailKey = it }, openHistory = { tab = Tab.HISTORY.ordinal }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true }, openHackRf = { hackRfOpen = true }, openAdapter = { adapterOpen = true })
+                        Tab.DEVICES -> DevicesScreen(devices, openGatt = { gattOpen = true }, openHackRf = { hackRfOpen = true }, openAdapter = { adapterOpen = true }, onOpen = { detailKey = it })
                         Tab.THREATS -> ThreatsScreen(devices, onOpen = { detailKey = it })
-                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true })
+                        Tab.TOOLS -> ToolsScreen(devices, onOpen = { detailKey = it }, onLens = { lensOpen = true }, onServer = { serverOpen = true }, openGatt = { gattOpen = true }, openExtra = { extraOpen = true }, openHackRf = { hackRfOpen = true }, openAdapter = { adapterOpen = true })
                     } }
                 }
             }

@@ -1,11 +1,13 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.AirDevices
+import com.signalradar.app.wifi.AirFrames
+import com.signalradar.app.wifi.AirMap
+import com.signalradar.app.wifi.WifiAdapters
 import android.content.Context
-import com.signalradar.app.scan.Classifier
 import com.signalradar.app.scan.Device
 import com.signalradar.app.scan.ScanEngine
 import com.signalradar.app.scan.Source
-import com.signalradar.app.scan.Vendors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -195,38 +197,7 @@ object RootTools {
 
     fun clearAir() { air = AirMap(); ScanEngine.replaceSource(Source.MONITOR, emptyList()); tick.value++ }
 
-    /** The same kind of entries the rest of the app uses, so they show on the radar and in the lists. */
-    fun devices(map: AirMap, now: Long): List<Device> = map.read {
-        val fresh = { last: Long -> now - last < 180_000 }
-        nets.values.filter { fresh(it.last) }.map { n ->
-            val vendor = Vendors.ouiVendor(n.id)
-            Device(
-                key = "M:${n.id}", source = Source.MONITOR, address = n.id, name = n.name, vendor = vendor, category = "Access point",
-                rssi = n.rssi?.toInt(), smoothRssi = n.rssi, measuredPower = if ((n.channel ?: 1) > 14) -41 else -35,
-                firstSeen = n.first, lastSeen = n.last, seenCount = n.frames, randomizedAddress = Vendors.isLocallyAdministered(n.id),
-                details = listOfNotNull(
-                    "Address" to n.id, vendor?.let { "Maker" to it }, "Network" to (n.name ?: "Hidden"), n.channel?.let { "Channel" to "$it" },
-                    n.locked?.let { "Password" to if (it) "Yes" else "No, it's open" }, "Gadgets seen using it" to "${n.users.size}", "Heard by" to "This phone, listening passively",
-                ),
-                flags = Classifier.merge(Classifier.textFlags(n.name), Classifier.vendorFlags(vendor), Classifier.macFlags(n.id)),
-            )
-        } + users.values.filter { fresh(it.last) }.map { u ->
-            val hidden = Vendors.isLocallyAdministered(u.id)
-            val vendor = if (hidden) null else Vendors.ouiVendor(u.id)
-            val net = u.net?.let { nets[it] }
-            Device(
-                key = "M:${u.id}", source = Source.MONITOR, address = u.id, name = null, vendor = vendor, category = "Wi-Fi gadget",
-                rssi = u.rssi?.toInt(), smoothRssi = u.rssi, measuredPower = -45,
-                firstSeen = u.first, lastSeen = u.last, seenCount = u.frames, randomizedAddress = hidden,
-                details = listOfNotNull(
-                    "Address" to u.id + if (hidden) "  (made up by the gadget for privacy)" else "", vendor?.let { "Maker" to it },
-                    u.net?.let { "Using network" to (net?.name ?: it) }, u.asks.takeIf { it.isNotEmpty() }?.let { "Looking for" to it.joinToString(", ") },
-                    "Heard by" to "This phone, listening passively",
-                ),
-                flags = Classifier.merge(Classifier.vendorFlags(vendor), if (hidden) emptyList() else Classifier.macFlags(u.id)),
-            )
-        }
-    }
+    fun devices(map: AirMap, now: Long): List<Device> = AirDevices.of(map, now, Source.MONITOR, "M:", "This phone, listening passively")
 
     // ---- network traffic
 
@@ -302,12 +273,13 @@ object RootTools {
 data class UsbRadio(val vendor: String, val product: String, val maker: String, val name: String, val drivers: String, val ports: String) {
     val title get() = KNOWN["$vendor:$product"] ?: name.ifBlank { null } ?: CHIP_MAKERS[vendor]?.let { "$it device" } ?: "USB device"
 
+    private val radio = WifiAdapters.look(vendor.toIntOrNull(16) ?: 0, product.toIntOrNull(16) ?: 0, name)
     fun verdict(): String = when {
         ports.isNotBlank() -> "Working as a serial port ($ports). ESP32 boards and most sniffer sticks talk this way."
         drivers.split(',').any { it in WIFI_DRIVERS } -> "Working as a Wi-Fi adapter. It can listen without touching the phone's own Wi-Fi."
         "btusb" in drivers -> "Working as a second Bluetooth radio."
-        vendor in listOf("0bda", "148f", "0e8d", "0cf3", "2357", "0b05", "7392") && !name.contains("hub", true) && !name.contains("card", true) ->
-            "Your phone's kernel has no driver for this. If it's a Wi-Fi adapter, it needs a kernel made for one."
+        radio?.works == true -> "Your phone's kernel has no driver for this Wi-Fi adapter, but the app has its own. Open USB Wi-Fi adapter in Tools."
+        radio != null -> "Your phone's kernel has no driver for this Wi-Fi adapter. ${radio.why}"
         drivers.isBlank() || drivers == "usb" -> "Plugged in, but nothing on the phone is using it."
         else -> "In use by the phone."
     }

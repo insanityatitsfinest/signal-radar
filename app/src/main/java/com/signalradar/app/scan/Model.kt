@@ -11,6 +11,10 @@ enum class Source(val label: String) {
     PINEAPPLE("Pineapple"),
     /** Heard by the phone itself listening passively. Rooted edition only. */
     MONITOR("Listening"),
+    /** A signal heard by a HackRF One plugged into the phone. */
+    HACKRF("HackRF"),
+    /** Heard by a USB Wi-Fi adapter plugged into the phone. */
+    ADAPTER("USB Wi-Fi"),
 }
 
 enum class Confidence(val label: String) { LOW("Weak"), MEDIUM("Likely"), HIGH("Strong") }
@@ -22,6 +26,7 @@ enum class ThreatKind(val label: String) {
     SMART_GLASSES("Camera glasses"),
     BODY_CAM("Body cam / police gear"),
     TRACKER("Tracker"),
+    TRANSMITTER("Unknown transmitter"),
 }
 
 data class Flag(val kind: ThreatKind, val confidence: Confidence, val reason: String)
@@ -101,8 +106,8 @@ data class Device(
             val maxAge = when (source) {
                 Source.ALPR, Source.LAN -> return false
                 Source.WIFI -> 150_000L // Android only allows a Wi-Fi scan about every 30 s
-                Source.PINEAPPLE, Source.MONITOR -> 120_000L
-                Source.BLE, Source.CLASSIC -> 30_000L
+                Source.PINEAPPLE, Source.MONITOR, Source.ADAPTER -> 120_000L
+                Source.BLE, Source.CLASSIC, Source.HACKRF -> 30_000L
             }
             return System.currentTimeMillis() - lastSeen > maxAge
         }

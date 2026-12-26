@@ -1,4 +1,4 @@
-package com.signalradar.app.root
+package com.signalradar.app.wifi
 
 /** One Wi-Fi frame heard in the air. Only who, how strong and what kind: the contents are never read or kept. */
 data class AirFrame(
@@ -70,9 +70,13 @@ object AirFrames {
     fun parse(b: ByteArray): AirFrame? {
         val r = radio(b) ?: return null
         if (r.damaged) return null
-        val at = r.length
-        val end = b.size - if (r.checksum) 4 else 0
-        if (end - at < 10) return null
+        return frame(b, r.length, b.size - r.length - if (r.checksum) 4 else 0, r.rssi, r.freq, null)
+    }
+
+    /** One frame of [size] bytes in [b], starting at [at]. [tuned] is the channel it was heard on, for frames that don't say it themselves. */
+    fun frame(b: ByteArray, at: Int, size: Int, rssi: Int?, freq: Int?, tuned: Int?): AirFrame? {
+        val end = at + size
+        if (at < 0 || end > b.size || size < 10) return null
         val fc = u8(b, at)
         if (fc and 3 != 0) return null
         val type = fc shr 2 and 3
@@ -89,15 +93,15 @@ object AirFrames {
                         val tags = tags(b, body + 12, end)
                         AirFrame(
                             if (sub == 8) AirFrame.Kind.BEACON else AirFrame.Kind.PROBE_ANSWER, from, to, net,
-                            name = tags.name, hidden = tags.name == null, rssi = r.rssi, freq = r.freq,
-                            channel = tags.channel ?: r.freq?.let { channelOf(it) }, locked = u16(b, body + 10) and 0x10 != 0,
+                            name = tags.name, hidden = tags.name == null, rssi = rssi, freq = freq,
+                            channel = tags.channel ?: tuned ?: freq?.let { channelOf(it) }, locked = u16(b, body + 10) and 0x10 != 0,
                         )
                     }
-                    4 -> AirFrame(AirFrame.Kind.PROBE, from, to, null, name = tags(b, body, end).name, rssi = r.rssi, freq = r.freq)
-                    0, 2 -> AirFrame(AirFrame.Kind.JOIN, from, to, net, rssi = r.rssi, freq = r.freq)
-                    10, 12 -> AirFrame(AirFrame.Kind.LEAVE, from, to, net, rssi = r.rssi, freq = r.freq,
+                    4 -> AirFrame(AirFrame.Kind.PROBE, from, to, null, name = tags(b, body, end).name, rssi = rssi, freq = freq)
+                    0, 2 -> AirFrame(AirFrame.Kind.JOIN, from, to, net, rssi = rssi, freq = freq)
+                    10, 12 -> AirFrame(AirFrame.Kind.LEAVE, from, to, net, rssi = rssi, freq = freq,
                         reason = if (u8(b, at + 1) and 0x40 == 0 && body + 2 <= end) u16(b, body) else null)
-                    else -> AirFrame(AirFrame.Kind.OTHER, from, to, net, rssi = r.rssi, freq = r.freq)
+                    else -> AirFrame(AirFrame.Kind.OTHER, from, to, net, rssi = rssi, freq = freq)
                 }
             }
             2 -> {
@@ -105,7 +109,7 @@ object AirFrames {
                 val from = addr(1); val to = addr(0)
                 // Which address is the access point depends on the direction bits.
                 val net = when (u8(b, at + 1) and 3) { 1 -> to; 2 -> from; 0 -> addr(2); else -> null }
-                AirFrame(AirFrame.Kind.DATA, from, to, net, rssi = r.rssi, freq = r.freq)
+                AirFrame(AirFrame.Kind.DATA, from, to, net, rssi = rssi, freq = freq)
             }
             else -> null
         }

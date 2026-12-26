@@ -35,7 +35,7 @@ import com.signalradar.app.scan.Source
 import com.signalradar.app.scan.ThreatKind
 
 @Composable
-fun DevicesScreen(devices: List<Device>, openGatt: () -> Unit = {}, onOpen: (String) -> Unit) {
+fun DevicesScreen(devices: List<Device>, openGatt: () -> Unit = {}, openHackRf: () -> Unit = {}, openAdapter: () -> Unit = {}, onOpen: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
@@ -56,6 +56,8 @@ fun DevicesScreen(devices: List<Device>, openGatt: () -> Unit = {}, onOpen: (Str
 
     Column(Modifier.fillMaxSize()) {
         GattBanner(openGatt)
+        HackRfBanner(openHackRf)
+        WifiAdapterBanner(false, openAdapter)
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             placeholder = { Text("Search name, maker, MAC…") },
@@ -150,6 +152,12 @@ fun ThreatsScreen(devices: List<Device>, onOpen: (String) -> Unit) {
                     "scan finds cameras by their streaming ports. Cameras that only record to an SD card have no radio — " +
                     "use the Lens finder for those.",
                 Palette.amber,
+            )
+            InfoCard(
+                "HackRF One",
+                "With a HackRF One plugged in, the app also hears wireless cameras that don't use Wi-Fi. Analog video is " +
+                    "recognised by its line rhythm. Other steady transmitters are only guesses and show under weak matches.",
+                Palette.hackrf,
             )
             InfoCard(
                 "Trackers & glasses",

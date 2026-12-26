@@ -141,7 +141,7 @@ internal class RadarLayout {
 }
 
 @Composable
-fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}) {
+fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: () -> Unit = {}, openGatt: () -> Unit = {}, openExtra: () -> Unit = {}, openHackRf: () -> Unit = {}, openAdapter: () -> Unit = {}) {
     val heading by Heading.deg.collectAsState()
     val status by ScanEngine.status.collectAsState()
     val indoors by ScanEngine.indoors.collectAsState()
@@ -181,10 +181,10 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         val srcOk = when (d.source) {
             Source.BLE -> showBle
             Source.CLASSIC -> showBt
-            Source.WIFI -> showWifi
+            Source.WIFI, Source.ADAPTER -> showWifi
             Source.ALPR -> showAlpr
             Source.PINEAPPLE, Source.MONITOR -> showPineapple
-            Source.LAN -> false
+            Source.LAN, Source.HACKRF -> false // no distance to put them at
         }
         val fresh = d.source == Source.ALPR || !d.isStale
         val cruiserOk = !isCruiser || showCruisers
@@ -268,6 +268,8 @@ fun RadarScreen(devices: List<Device>, onOpen: (String) -> Unit, openHistory: ()
         }
 
         GattBanner(openGatt)
+        HackRfBanner(openHackRf)
+        WifiAdapterBanner(false, openAdapter)
         Edition.Banner(openExtra)
         SummaryBar(groups, segment, openHistory) { group ->
             selected = null

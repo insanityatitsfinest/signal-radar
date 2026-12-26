@@ -1,5 +1,8 @@
 package com.signalradar.app.root
 
+import com.signalradar.app.wifi.AirFrame
+import com.signalradar.app.wifi.AirFrames
+import com.signalradar.app.wifi.AirMap
 import org.junit.Assert.*
 import org.junit.Test
 
